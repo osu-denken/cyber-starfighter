@@ -52,10 +52,14 @@
             });
             document.getElementById('start-overlay').classList.add('hidden');document.getElementById('stage-overlay').classList.remove('hidden');
         }
+        let wingmanHP=100,wingmanInvulnerable=0,radioSequence=0;
+        function restoreWingman(full=false){wingmanHP=full?100:Math.min(100,wingmanHP+30);wingmanInvulnerable=0;if(isAiEnabled)spawnAiWingman();}
+        function damageWingman(){if(!aiWingman||wingmanInvulnerable>0)return;wingmanHP=Math.max(0,wingmanHP-15);wingmanInvulnerable=45;createExplosion(aiWingman.position,0xb8a2ff);if(!wingmanHP){removeAiWingman();radio('僚機が撃墜された。次のエリアで復帰する。',false);}else if(wingmanHP<=30)radio('損傷が大きい。回避を優先する。');}
         let radioUntil=0;
-        function radio(message){
+        function radio(message,generate=true){
             const el=document.getElementById('mission-radio');
             el.textContent=(isAiEnabled?'AI：':'管制：')+message;el.hidden=false;radioUntil=performance.now()+6500;
+            const seq=++radioSequence;if(generate&&isAiEnabled&&wingmanHP>0)window.generateDialogue?.(message).then(line=>{if(line&&seq===radioSequence&&isGameActive&&performance.now()<radioUntil){el.textContent='AI：'+line;radioUntil=performance.now()+4500;}}).catch(()=>{});
         }
         function addStructure(p,kind){
             const group=new THREE.Group();group.position.copy(p);routeWorld.add(group);
@@ -144,7 +148,7 @@
             if(routeFighting){
                 if(targets.length)return;
                 if(routeIndex===routePoints.length-1){localStorage.setItem('cyber-cleared-'+stageIndex,'true');localStorage.setItem('cyber-unlocked-stage',String(Math.max(Number(localStorage.getItem('cyber-unlocked-stage'))||0,Math.min(stageIndex+1,stages.length-1))));endGame('MISSION COMPLETE');return;}
-                routeIndex++;routeFighting=false;playerHP=Math.min(MAX_PLAYER_HP,playerHP+20);updatePlayerHPUI();radio(['','小惑星帯に入る。岩にぶつからないように。','敵の防衛施設が見えてきた。警戒して進もう。','敵旗艦を捕捉した。最後の戦闘だ。'][routeIndex]);
+                routeIndex++;routeFighting=false;restoreWingman();playerHP=Math.min(MAX_PLAYER_HP,playerHP+20);updatePlayerHPUI();radio(['','小惑星帯に入る。岩にぶつからないように。','敵の防衛施設が見えてきた。警戒して進もう。','敵旗艦を捕捉した。最後の戦闘だ。'][routeIndex]);
             }else if(playerDrone.position.distanceTo(routePoints[routeIndex])<12){
                 routeFighting=true;wave=routeIndex+1;
                 const p=routePoints[routeIndex];
@@ -653,7 +657,7 @@
 
         // --- AI僚機（ウイングマン戦闘機）の生成・出撃・帰還 ---
         function spawnAiWingman() {
-            if (aiWingman || !scene) return;
+            if (aiWingman || !scene || wingmanHP<=0) return;
 
             const wingman = new THREE.Group();
 
@@ -815,7 +819,7 @@
                 const direction=routePoints[routeIndex].clone().sub(playerDrone.position);
                 desiredPos=playerDrone.position.clone().add(direction.setLength(Math.min(14,direction.length()))).add(new THREE.Vector3(3,1,0));
             }
-            if (bestTarget && currentTacticMode !== 'EVASIVE') {
+            if (bestTarget && currentTacticMode !== 'EVASIVE' && wingmanHP>30) {
                 // 敵の周囲を旋回しながら攻撃するポジションへ移動
                 const flankOffset = new THREE.Vector3(
                     Math.cos(aiWingmanState.orbitAngle * 1.3) * 11,
@@ -1053,7 +1057,8 @@
             bulletGroup.position.copy(enemyGroup.position);
 
             // 自機の少し先を予測して狙撃ベクトル計算
-            const predictedTarget = playerDrone.position.clone().add(playerState.velocity.clone().multiplyScalar(12));
+            const aimAtWingman=aiWingman&&isAiEnabled&&Math.random()<.30;
+            const predictedTarget = aimAtWingman?aiWingman.position.clone().addScaledVector(aiWingmanState.velocity,12):playerDrone.position.clone().addScaledVector(playerState.velocity,12);
             const dir = predictedTarget.sub(enemyGroup.position).normalize().applyAxisAngle(new THREE.Vector3(0,1,0),spread);
             const speed = isHeavy ? 0.58 : 0.45;
 
@@ -1287,6 +1292,7 @@
             paused = false; document.body.classList.add('playing');
             document.getElementById('pause-overlay').classList.add('hidden');
             playerState.shootCooldown = 0;
+            restoreWingman(true);radioSequence++;
             lockedTarget=null;missileCooldown=0;
             particles.forEach(p => retireObject(p)); particles = [];
             playerState.position.set(0,4,18);
@@ -1602,6 +1608,8 @@
             camera.updateMatrixWorld(true);
             updateUnitLabel('player-label',playerDrone,1.5);
             updateUnitLabel('wingman-label',isAiEnabled?aiWingman:null,1.6);
+            document.getElementById('wingman-hp').style.width=wingmanHP+'%';document.getElementById('wingman-hp-text').textContent=wingmanHP+'%';
+            document.getElementById('wingman-hud').hidden=!isAiEnabled;document.getElementById('wingman-hud-text').textContent=wingmanHP?wingmanHP+'%':'撃墜';
             commandButton.hidden = !isAiEnabled;
             const arrow = document.getElementById('enemy-direction');
             let nearest=null, distance=Infinity;
@@ -1656,6 +1664,7 @@
         }
         function simulate(now){
             const deltaSec=1/60;
+            if(wingmanInvulnerable>0)wingmanInvulnerable--;
             // ウェーブ進行・制限時間
             if(isGameActive&&trainingStep<0&&gameMode==='stage')updateRoute();
             if (isGameActive && trainingStep < 0 && gameMode==='challenge' && targets.length === 0) {
@@ -1663,7 +1672,7 @@
                 else {
                     waveDelay += deltaSec;
                     if (waveDelay >= 2) {
-                        wave++; waveDelay = 0;
+                        wave++; waveDelay = 0;restoreWingman();
                         playerHP = Math.min(MAX_PLAYER_HP, playerHP + 15);
                         updatePlayerHPUI();
                         deployWave();
@@ -1838,6 +1847,7 @@
                 if (isGameActive && b.position.distanceTo(playerDrone.position) < 1.65) {
                     damagePlayer(20);
                     removeBullet = true;
+                } else if (isGameActive&&aiWingman&&b.position.distanceTo(aiWingman.position)<1.5){damageWingman();removeBullet=true;
                 } else if (b.position.y <= 0.3 || b.userData.life <= 0) {
                     removeBullet = true;
                 }

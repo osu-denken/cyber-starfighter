@@ -35,3 +35,5 @@
 
 /* Title layout: size against the actual content width, not the viewport. */
 #start-overlay{padding:clamp(16px,5vw,72px);overflow-x:hidden;grid-template-columns:minmax(0,1fr)}#start-overlay main{width:min(100%,540px);min-width:0;max-width:100%;overflow-x:hidden;container-type:inline-size;padding:4px}#start-overlay h1{font-size:clamp(24px,8vw,52px);font-size:clamp(20px,13cqi,70px);letter-spacing:-.055em;line-height:1.04;margin:0 0 24px;white-space:nowrap}#start-overlay .title-modes{display:grid;grid-template-columns:minmax(0,1fr) minmax(0,1fr);gap:8px;width:100%}#start-overlay .title-modes button{width:100%;margin:0;min-width:0;white-space:normal;overflow-wrap:anywhere}#start-overlay main>button{width:100%}
+
+.wingman-hp-track{display:block;width:65px;height:4px;background:#302746;margin-top:3px}.wingman-hp-track i{display:block;height:100%;width:100%;background:#b8a2ff}#wingman-hud strong{color:#cbb7ff;font-size:clamp(12px,2vw,20px)}#wingman-hud[hidden]{display:none}
