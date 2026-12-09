@@ -1,4 +1,4 @@
-const {connectedPads,controllerSources,remotePad,sourcePad,sourceConnected,stages,rankings,addRanking,renameRanking,createResourceManager,applyDamage,updateRescue,resetRescue,createPlayerState,advanceFlight,updatePlayerBoost,readFlightInput,mergeLocalInput,createPlayerLasers,updatePlayerLock,createPlayerMissile,updatePlayerCamera,clonePlayerShip,attachPlayerShip,detachPlayerShip,updateShipEffects,drawPlayerRadar,playerStatusText}=window.cyberGameModules;
+const {connectedPads,controllerSources,remotePad,sourcePad,sourceConnected,stages,rankings,addRanking,renameRanking,createResourceManager,applyDamage,updateRescue,resetRescue,createPlayerState,advanceFlight,updatePlayerBoost,readFlightInput,mergeLocalInput,createPlayerLasers,updatePlayerLock,createPlayerMissile,updatePlayerCamera,clonePlayerShip,attachPlayerShip,detachPlayerShip,updateShipEffects,drawPlayerRadar,playerStatusText,createGuideState,advanceGuide}=window.cyberGameModules;
 
         /**
          * 3D Gamepad Tester & Cyber Starfighter
@@ -452,7 +452,7 @@ const {connectedPads,controllerSources,remotePad,sourcePad,sourceConnected,stage
     drawPlayerRadar(ctx,player,{players:humanPlayers,targets,items:dropItems,wingman:isAiEnabled?aiWingman:null,goal:gameMode==='stage'&&!routeFighting?routePoints[routeIndex]:null},THREE);
  }
  function updateSplitHUD(){
- const layer=document.getElementById('split-labels');layer.hidden=!coop||!isGameActive;const panel=document.getElementById('split-status');panel.hidden=layer.hidden;if(layer.hidden||!coopCamera)return;if(!panel.children.length){for(let i=0;i<2;i++){const el=document.createElement('div');el.className='split-player p'+(i+1);el.innerHTML='<strong>'+(i+1)+'P</strong><small>SHIELD <b></b></small><div class="track"><i></i></div><small>BOOST <b></b></small><div class="track"><i></i></div><p></p>';panel.append(el);}}for(const [i,hp,boost,pos] of [[0,humanPlayers[0].hp,humanPlayers[0].boost,humanPlayers[0].hp>0?humanPlayers[0].ship.position:null],[1,humanPlayers[1].hp,humanPlayers[1].boost,humanPlayers[1].ship?.position]]){const el=panel.children[i];let hint=el.querySelector('.split-guide');if(!hint){hint=document.createElement('small');hint.className='split-guide';el.append(hint);}const step=i?coopGuideStep:guideStep;const enabled=i?(guideEnabled||coopGuideStep>0&&coopGuideStep<7):guideEnabled;const source=coopPads[i];hint.hidden=!enabled||step<0||step>=7;hint.textContent=hint.hidden?'':(source?.type==='remote'?['MOVEで移動','AIMで照準','上昇 / 下降','BOOSTで加速','FIREで射撃','MISSILEで攻撃','アイテムに接近']:['左スティックで移動','右スティックで照準','L1 / R1で上下移動','L2で加速','R2で射撃','L3でミサイル','アイテムに接近'])[step];const nums=el.querySelectorAll('b'),bars=el.querySelectorAll('.track i');nums[0].textContent=Math.round(hp)+'%';nums[1].textContent=Math.round(boost)+'%';bars[0].style.width=hp+'%';bars[1].style.width=boost+'%';el.querySelector('p').textContent=playerStatusText(humanPlayers[i],humanPlayers[1-i],routeInstruction);}
+ const layer=document.getElementById('split-labels');layer.hidden=!coop||!isGameActive;const panel=document.getElementById('split-status');panel.hidden=layer.hidden;if(layer.hidden||!coopCamera)return;if(!panel.children.length){for(let i=0;i<2;i++){const el=document.createElement('div');el.className='split-player p'+(i+1);el.innerHTML='<strong>'+(i+1)+'P</strong><small>SHIELD <b></b></small><div class="track"><i></i></div><small>BOOST <b></b></small><div class="track"><i></i></div><p></p>';panel.append(el);}}for(const [i,hp,boost,pos] of [[0,humanPlayers[0].hp,humanPlayers[0].boost,humanPlayers[0].hp>0?humanPlayers[0].ship.position:null],[1,humanPlayers[1].hp,humanPlayers[1].boost,humanPlayers[1].ship?.position]]){const el=panel.children[i];let hint=el.querySelector('.split-guide');if(!hint){hint=document.createElement('small');hint.className='split-guide';el.append(hint);}const step=i?humanPlayers[1].guide.step:humanPlayers[0].guide.step;const enabled=humanPlayers[i].guide.enabled&&!humanPlayers[i].guide.hidden;const source=coopPads[i];hint.hidden=!enabled||step<0||step>=7;hint.textContent=hint.hidden?'':(source?.type==='remote'?['MOVEで移動','AIMで照準','上昇 / 下降','BOOSTで加速','FIREで射撃','MISSILEで攻撃','アイテムに接近']:['左スティックで移動','右スティックで照準','L1 / R1で上下移動','L2で加速','R2で射撃','L3でミサイル','アイテムに接近'])[step];const nums=el.querySelectorAll('b'),bars=el.querySelectorAll('.track i');nums[0].textContent=Math.round(hp)+'%';nums[1].textContent=Math.round(boost)+'%';bars[0].style.width=hp+'%';bars[1].style.width=boost+'%';el.querySelector('p').textContent=playerStatusText(humanPlayers[i],humanPlayers[1-i],routeInstruction);}
 
  for(const [view,cam] of [[0,camera],[1,coopCamera]]){cam.updateMatrixWorld(true);const marker=document.getElementById('split-goal-'+view),pos=view?humanPlayers[1].ship?.position:humanPlayers[0].hp>0?humanPlayers[0].ship.position:null,goal=(view?humanPlayers[0].rescuePoint:humanPlayers[1].rescuePoint)||routePoints[routeIndex];marker.hidden=(gameMode!=='stage'&&!(view?humanPlayers[0].rescuePoint:humanPlayers[1].rescuePoint))||!pos||!goal;if(!marker.hidden){const local=goal.clone().applyMatrix4(cam.matrixWorldInverse),p=goal.clone().project(cam);const visible=local.z<0&&Math.abs(p.x)<.85&&Math.abs(p.y)<.75;let x=p.x,y=p.y;if(!visible){x=local.x;y=local.y;if(local.z>=0&&Math.abs(x)+Math.abs(y)<.01)y=-1;const scale=Math.max(Math.abs(x)/.85,Math.abs(y)/.75,.001);x/=scale;y/=scale;}marker.style.left=(view*50+(x+1)*25)+'%';marker.style.top=((1-y)*50)+'%';marker.style.transform='translate(-50%,-50%) rotate('+(visible?0:Math.atan2(x,y)*180/Math.PI)+'deg)';marker.textContent=visible?'◇':'▲';marker.classList.toggle('returning',routeInstruction(pos).startsWith('先行'));marker.hidden=routeFighting&&!routeInstruction(pos).startsWith('先行')&&!(view?humanPlayers[0].rescuePoint:humanPlayers[1].rescuePoint);if(view?humanPlayers[0].rescuePoint:humanPlayers[1].rescuePoint){marker.classList.add('returning');marker.textContent=visible?'＋':'▲';}}for(const [key,unit,hp] of [['p1',humanPlayers[0].hp>0?humanPlayers[0].ship:null,humanPlayers[0].hp],['p2',humanPlayers[1].ship,humanPlayers[1].hp],['ai',aiWingman,wingmanHP]]){const el=document.getElementById('split-'+view+'-'+key);el.hidden=!unit;if(!unit)continue;const p=unit.position.clone().add(new THREE.Vector3(0,1.5,0)).project(cam);el.hidden=p.z< -1||p.z>1||Math.abs(p.x)>1||Math.abs(p.y)>1;if(!el.hidden){el.style.left=(view*50+(p.x+1)*25)+'%';el.style.top=((1-p.y)*50)+'%';el.textContent=({p1:'1P',p2:'2P',ai:'AI'})[key]+' '+hp+'%';}}}
  for(const [i,cam,target,cooldown,alive] of [[0,camera,humanPlayers[0].lockedTarget,humanPlayers[0].missileCooldown,humanPlayers[0].hp>0],[1,coopCamera,humanPlayers[1].lockedTarget,humanPlayers[1].missileCooldown,!!humanPlayers[1].ship]]){const marker=document.getElementById('split-lock-'+i),status=document.getElementById('split-missile-'+i);marker.hidden=true;status.hidden=!alive;status.textContent=cooldown>0?'MISSILE '+(cooldown/60).toFixed(1)+'s':target&&targets.includes(target)?'MISSILE READY':'MISSILE';if(alive&&target&&targets.includes(target)){const p=target.position.clone().project(cam);if(p.z>=-1&&p.z<=1&&Math.abs(p.x)<=1&&Math.abs(p.y)<=1){marker.style.left=(i*50+(p.x+1)*25)+'%';marker.style.top=((1-p.y)*50)+'%';marker.hidden=false;}}}
@@ -469,7 +469,8 @@ if(boost&&Math.abs(v.x)<=.05&&Math.abs(v.y)<=.05&&Math.abs(v.z)<=.05)v.z=-1;
 p.position.copy(p.ship.position);
 advanceFlight(p,{x:v.x,y:v.y,z:v.z,lookX:input.lookX,lookY:input.lookY,boost},gameMode==='stage',THREE.Vector3);
 resolveRouteCollision(p.position,p.velocity,damageCoop);if(!p.ship)return;p.ship.position.copy(p.position);
-updateShipEffects(p);if(boost&&Math.random()<.5)spawnBoostTrail(p);updateCoopMissile(gp);if(humanPlayers[1].shootCooldown>0)humanPlayers[1].shootCooldown--;if(input.fire)fireLaser(humanPlayers[1]);if(v.lengthSq()>.01||input.fire)noteActivity();if(guideEnabled||coopGuideStep>0&&coopGuideStep<7){const now=performance.now(),done=[Math.hypot(input.x,input.z)>.2,Math.abs(input.lookX)+Math.abs(input.lookY)>.2,Math.abs(input.y)>.1,boost,input.fire,coopGuideMissile,coopGuidePicked][coopGuideStep];if(coopGuideStep<7&&((done&&now-coopGuideSince>800)||now-coopGuideSince>10000)){coopGuideStep++;coopGuideSince=now;}}}
+updateShipEffects(p);if(boost&&Math.random()<.5)spawnBoostTrail(p);updateCoopMissile(gp);if(humanPlayers[1].shootCooldown>0)humanPlayers[1].shootCooldown--;if(input.fire)fireLaser(humanPlayers[1]);if(v.lengthSq()>.01||input.fire)noteActivity();advanceGuide(p.guide,{...input,boost},targets.length>0,performance.now());}
+
 
         function initThree() {
             const container = document.getElementById('canvas-container');
@@ -1115,7 +1116,7 @@ updateShipEffects(p);if(boost&&Math.random()<.5)spawnBoostTrail(p);updateCoopMis
         function fireMissile(player=humanPlayers[0]){
             const m=createPlayerMissile(player,targets,THREE);
             if(!m)return;
-            if(player.id===0)guideMissile=true;else{coopGuideMissile=true;noteActivity();}
+            if(player.id===0)humanPlayers[0].guide.missile=true;else{humanPlayers[1].guide.missile=true;noteActivity();}
             scene.add(m);lasers.push(m);playSound('shoot');
         }
         function updateLockHUD(){
@@ -1223,8 +1224,8 @@ updateShipEffects(p);if(boost&&Math.random()<.5)spawnBoostTrail(p);updateCoopMis
         }
 
         // --- ゲーム開始・リセット・終了処理 ---
-        let coopGuideStep=0,coopGuideSince=0,coopGuidePicked=false,coopGuideMissile=false;
-        let guideEnabled=false,guideStep=-1,guideSince=0,guideDevice='',guidePicked=false,guideMissile=false,guideCombatSeen=false;
+        
+        let guideDevice='';
         const trainingPanel=document.getElementById('training-hud'),trainingEnabled=document.getElementById('training-enabled');
         trainingEnabled.checked=localStorage.getItem('cyber-extra-guide')==='true';
         trainingEnabled.onchange=()=>localStorage.setItem('cyber-extra-guide',String(trainingEnabled.checked));
@@ -1237,11 +1238,11 @@ updateShipEffects(p);if(boost&&Math.random()<.5)spawnBoostTrail(p);updateCoopMis
             ['ミサイル','ロックオンして発射しよう','F','右スティック押し込み','missile'],
             ['アイテム','敵が落としたアイテムに近づこう','','','pickup']
         ];
-        function finishTraining(){if(!isGameActive)coopGuideStep=7;guideEnabled=false;guideStep=-1;trainingPanel.hidden=true;}
+        function finishTraining(){for(const p of humanPlayers){p.guide.enabled=false;p.guide.step=7;}trainingPanel.hidden=true;}
         function showGuide(step,device,now){
-            if(step===guideStep&&device===guideDevice)return;
-            if(step!==guideStep)guideSince=now;
-            guideStep=step;guideDevice=device;
+            if(step===humanPlayers[0].guide.step&&device===guideDevice)return;
+            if(step!==humanPlayers[0].guide.step)humanPlayers[0].guide.since=now;
+            humanPlayers[0].guide.step=step;guideDevice=device;
             const lesson=lessons[step];trainingPanel.hidden=!lesson;
             if(!lesson)return;
             document.getElementById('training-progress').textContent='操作ガイド';
@@ -1250,17 +1251,13 @@ updateShipEffects(p);if(boost&&Math.random()<.5)spawnBoostTrail(p);updateCoopMis
             const diagram=document.getElementById('guide-diagram');diagram.dataset.device=device;diagram.dataset.action=lesson[4];diagram.hidden=step===6;
         }
         function updateTraining(moveX,moveZ,moveY,lookX,lookY,firing,boosting){
-            if(!guideEnabled||!isGameActive)return;
-            const now=performance.now(),device=Array.from(navigator.getGamepads?.()||[]).some(Boolean)?'pad':controllerSources().some(s=>s.type==='remote')?'remote':matchMedia('(pointer:coarse)').matches?'touch':'keyboard';
-            if(targets.length)guideCombatSeen=true;
-            if(guideStep<0){showGuide(guideCombatSeen?4:0,device,now);return;}
-            if(guideCombatSeen&&guideStep<4){showGuide(4,device,now);return;}
-            showGuide(guideStep,device,now);
-            const elapsed=now-guideSince;
-            const done=[Math.hypot(moveX,moveZ)>.2,Math.abs(lookX)+Math.abs(lookY)>.2||isMouseDragging,Math.abs(moveY)>.2,boosting,firing,guideMissile,guidePicked][guideStep];
-            if(guideStep===3&&!guideCombatSeen){if(elapsed>5000||done&&elapsed>800)trainingPanel.hidden=true;return;}
-            if(guideStep===6){if(guidePicked||elapsed>12000)finishTraining();return;}
-            if(elapsed>6500||done&&elapsed>800)showGuide(guideStep+1,device,now);
+            if(!isGameActive)return;
+            const p=humanPlayers[0],g=p.guide,now=performance.now();
+            const device=coop?coopPads[0]?.type==='remote'?'remote':'pad':Array.from(navigator.getGamepads?.()||[]).some(Boolean)?'pad':controllerSources().some(s=>s.type==='remote')?'remote':matchMedia('(pointer:coarse)').matches?'touch':'keyboard';
+            const previous=g.step;
+            advanceGuide(g,{x:moveX,y:moveY,z:moveZ,lookX,lookY,fire:firing,boost:boosting,mouse:isMouseDragging},targets.length>0,now);
+            if(!g.enabled||g.hidden){trainingPanel.hidden=true;return;}
+            if(previous!==g.step||device!==guideDevice){guideDevice='';showGuide(g.step,device,now);}
         }
         document.getElementById('skip-training').onclick=finishTraining;
         document.getElementById('open-settings').onclick=()=>{const pin=localStorage.getItem('cyber-admin-pin');if(pin&&prompt('管理者PIN')!==pin)return;document.getElementById('start-overlay').classList.add('hidden');document.getElementById('settings-overlay').classList.remove('hidden');};
@@ -1349,7 +1346,7 @@ updateShipEffects(p);if(boost&&Math.random()<.5)spawnBoostTrail(p);updateCoopMis
             wave = 1; waveDelay = 0;
             wingmanCommand = 0; currentTacticMode = 'BALANCED'; lastAiEvalTime = 0;
             commandButton.textContent = '僚機の戦術：自動';
-            guideEnabled=!demoMode&&((gameMode==='stage'&&stageIndex===0)||trainingEnabled.checked);guideStep=-1;guideSince=0;coopGuideStep=0;coopGuideSince=performance.now();coopGuidePicked=false;coopGuideMissile=false;guidePicked=false;guideMissile=false;guideCombatSeen=false;trainingPanel.hidden=true;
+            for(const p of humanPlayers)p.guide=createGuideState(!demoMode&&((gameMode==='stage'&&stageIndex===0)||trainingEnabled.checked),performance.now());guideDevice='';trainingPanel.hidden=true;
             if(gameMode==='stage'){scene.fog.density=.0018;buildRouteWorld();}else scene.fog.density=.005;
             beginMission();
 
@@ -1793,7 +1790,7 @@ updateShipEffects(p);if(boost&&Math.random()<.5)spawnBoostTrail(p);updateCoopMis
 
                 // 取得判定
                 if (isGameActive && dist < 2.3) {
-                    if(second)coopGuidePicked=true;else guidePicked=true;playSound('pickup');
+                    if(second)humanPlayers[1].guide.picked=true;else humanPlayers[0].guide.picked=true;playSound('pickup');
                     triggerVibration(120, 0.4, 0.6,second?1:0);
 
                     if (item.userData.type === 'heal') {

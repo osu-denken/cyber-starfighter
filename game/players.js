@@ -1,6 +1,6 @@
 export function createPlayerState(id, hp = 100, Vector3) {
     return {
-        id, hp, invulnerable:0, rescuePoint:null, rescueTicks:0,
+        id, guide:createGuideState(false,0), hp, invulnerable:0, rescuePoint:null, rescueTicks:0,
         ship:null, lockedTarget:null, missileCooldown:0, boost:100, overheat:false, turbo:0,
         position:new Vector3(0,4,18),
         velocity:new Vector3(0,0,0),
@@ -202,4 +202,18 @@ export function drawPlayerRadar(ctx,player,world,THREE) {
     for(const d of world.items)dot(d.position,d.userData.type==='heal'?'#60e6bc':d.userData.type==='boost'?'#67c9ff':'#facc15',2.5);
     dot(world.goal,'#fff',4);
     ctx.fillStyle=accent(player.id);ctx.beginPath();ctx.moveTo(80,74);ctx.lineTo(76,85);ctx.lineTo(84,85);ctx.closePath();ctx.fill();
+}
+
+export function createGuideState(enabled=false,now=0){return {enabled,step:-1,since:now,picked:false,missile:false,combatSeen:false,hidden:false};}
+export function advanceGuide(g,input,combat,now){
+    if(!g.enabled)return;
+    g.combatSeen ||= combat;
+    const go=step=>{g.step=step;g.since=now;g.hidden=false;};
+    if(g.step<0){go(g.combatSeen?4:0);return;}
+    if(g.combatSeen&&g.step<4){go(4);return;}
+    const elapsed=now-g.since;
+    const done=[Math.hypot(input.x,input.z)>.2,Math.abs(input.lookX)+Math.abs(input.lookY)>.2||input.mouse,Math.abs(input.y)>.2,input.boost,input.fire,g.missile,g.picked][g.step];
+    if(g.step===3&&!g.combatSeen){if(elapsed>5000||done&&elapsed>800)g.hidden=true;return;}
+    if(g.step===6){if(g.picked||elapsed>12000){g.enabled=false;g.step=7;}return;}
+    if(elapsed>6500||done&&elapsed>800)go(g.step+1);
 }
