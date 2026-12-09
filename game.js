@@ -1068,6 +1068,37 @@
         }
 
         // --- レーザー発射 ---
+        let lockedTarget=null, missileCooldown=0;
+        const lockForward=new THREE.Vector3(),lockDelta=new THREE.Vector3(),lockProjection=new THREE.Vector3();
+        function updateLock(){
+            lockedTarget=null;
+            if(trainingStep>=0)return;
+            lockForward.set(0,0,-1).applyAxisAngle(new THREE.Vector3(1,0,0),playerState.pitch).applyAxisAngle(new THREE.Vector3(0,1,0),playerState.yaw);
+            let best=.88;
+            for(const t of targets){
+                lockDelta.copy(t.position).sub(playerDrone.position);
+                if(lockDelta.lengthSq()>10000)continue;
+                const alignment=lockDelta.normalize().dot(lockForward);
+                if(alignment>best){best=alignment;lockedTarget=t;}
+            }
+        }
+        function fireMissile(){
+            if(missileCooldown>0||!lockedTarget||!targets.includes(lockedTarget))return;
+            missileCooldown=180;
+            const m=new THREE.Mesh(new THREE.CylinderGeometry(.14,.24,1.8,8).rotateX(Math.PI/2),new THREE.MeshBasicMaterial({color:0xffd477}));
+            m.position.copy(playerDrone.position);m.userData={velocity:lockForward.clone().multiplyScalar(1.3),life:150,target:lockedTarget,damage:4};
+            scene.add(m);lasers.push(m);playSound('shoot');
+        }
+        function updateLockHUD(){
+            const el=document.getElementById('target-lock'), status=document.getElementById('missile-status');
+            el.hidden=true;status.hidden=trainingStep>=0;
+            status.textContent=missileCooldown>0?'MISSILE '+(missileCooldown/60).toFixed(1)+'s':lockedTarget?'MISSILE READY':'MISSILE — 照準を合わせる';
+            if(!lockedTarget)return;
+            camera.updateMatrixWorld(true);
+            lockProjection.copy(lockedTarget.position).project(camera);
+            if(lockProjection.z>1||lockProjection.z< -1||Math.abs(lockProjection.x)>1||Math.abs(lockProjection.y)>1)return;
+            el.style.left=((lockProjection.x+1)*50)+'%';el.style.top=((1-lockProjection.y)*50)+'%';el.hidden=false;
+        }
         function fireLaser() {
             if (playerState.shootCooldown > 0) return;
             playerState.shootCooldown = 10; // フレーム間隔
@@ -1256,6 +1287,7 @@
             paused = false; document.body.classList.add('playing');
             document.getElementById('pause-overlay').classList.add('hidden');
             playerState.shootCooldown = 0;
+            lockedTarget=null;missileCooldown=0;
             particles.forEach(p => retireObject(p)); particles = [];
             playerState.position.set(0,4,18);
             score = 0;
@@ -1586,7 +1618,7 @@
             arrow.style.transform='translate(-50%,-50%) rotate('+angle+'rad)';
         }
         function updateCombatHUD() {
-            updateUnitLabels();updateRouteHUD();
+            updateUnitLabels();updateRouteHUD();updateLockHUD();
             if(performance.now()>radioUntil)document.getElementById('mission-radio').hidden=true;
             const ctx=radarCtx, center=80, range=65;
             ctx.clearRect(0,0,160,160);
@@ -1669,6 +1701,7 @@
 
             // ゲームパッド＆移動更新
             updateGamepad();
+            if(isGameActive){updateLock();if(missileCooldown>0)missileCooldown--;const gp=navigator.getGamepads?.()[activeGamepadIndex];if(keys['KeyF']||gp?.buttons[10]?.pressed)fireMissile();}
             starField.position.copy(camera.position);
             if (isGameActive && now-lastHudUpdate>=50) {lastHudUpdate=now;updateCombatHUD();}
             if (!isGameActive) return;
@@ -1676,6 +1709,11 @@
             // レーザー弾の移動と当たり判定
             for (let i = lasers.length - 1; i >= 0; i--) {
                 const l = lasers[i];
+                if(l.userData.target&&targets.includes(l.userData.target)){
+                    lockDelta.copy(l.userData.target.position).sub(l.position).normalize().multiplyScalar(1.3);
+                    l.userData.velocity.lerp(lockDelta,.22).normalize().multiplyScalar(1.3);
+                    l.quaternion.setFromUnitVectors(new THREE.Vector3(0,0,-1),l.userData.velocity.clone().normalize());
+                }
                 l.position.add(l.userData.velocity);
                 l.userData.life--;
 
@@ -1685,7 +1723,7 @@
                     const hitRadius = t.userData.hitRadius;
                     if (l.position.distanceTo(t.position) < hitRadius) {
                         hit = true;
-                        t.userData.hp -= 1;
+                        t.userData.hp -= l.userData.damage||1;
                         t.userData.hitFlash = 6;
 
                         // HPバーの更新
@@ -1888,6 +1926,7 @@
         // --- イベントリスナー設定 ---
         window.addEventListener('gamepadconnected', (e) => {
             activeGamepadIndex = e.gamepad.index;
+            document.getElementById('controller-status').textContent=e.gamepad.id;
             showToast(`コントローラー接続: ${e.gamepad.id}`, 'bg-emerald-400 text-slate-950');
         });
 
@@ -1974,3 +2013,4 @@ document.getElementById('home').onclick=()=>{paused=false;isGameActive=false;doc
 
 boot();
     
+window.addEventListener('gamepaddisconnected',()=>{document.getElementById('controller-status').textContent=Array.from(navigator.getGamepads?.()||[]).find(Boolean)?.id||'未接続';});
