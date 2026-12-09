@@ -1297,8 +1297,9 @@
         exhibitionToggle.onchange=()=>localStorage.setItem('cyber-exhibition',String(exhibitionToggle.checked));
         let lastActivity=performance.now(), exhibitionElapsed=0, demoMode=false,demoStarted=0,rankingEntry=null;
         const demoToggle=document.getElementById('demo-enabled');demoToggle.checked=localStorage.getItem('cyber-demo')!=='false';demoToggle.onchange=()=>localStorage.setItem('cyber-demo',String(demoToggle.checked));
-        document.getElementById('coop-start').onclick=()=>{if(connectedPads().length<2)return;setCoop(true);selectStage(0);};
-        document.getElementById('coop-challenge').onclick=()=>{if(connectedPads().length<2)return;setCoop(true);gameMode='challenge';startNewGame();};
+        let secondPlayerJoined=false;
+        function updatePartyMenu(){const button=document.getElementById('coop-start'),count=connectedPads().length;button.disabled=!secondPlayerJoined&&count<2;button.setAttribute('aria-pressed',String(secondPlayerJoined));const label=secondPlayerJoined?'2Pを解除':'2Pを追加';if(button.textContent!==label)button.textContent=label;const status=document.getElementById('party-status'),message=secondPlayerJoined?(count>=2?'2人プレイ':'2Pのコントローラーを再接続してください'):(count>=2?'1人プレイ · 2P参加可能':'1人プレイ · 2Pにはコントローラー2台が必要');if(status.textContent!==message)status.textContent=message;}
+        document.getElementById('coop-start').onclick=()=>{if(!secondPlayerJoined&&connectedPads().length<2)return;secondPlayerJoined=!secondPlayerJoined;updatePartyMenu();document.getElementById('title-ranking-mode').value=secondPlayerJoined?'coop-challenge':'challenge';renderTitleRanking();};
         function startDemo(){setCoop(false);demoMode=true;demoStarted=performance.now();gameMode='challenge';startNewGame();document.getElementById('demo-banner').hidden=false;}
         function stopDemo(){if(demoMode)returnToTitle();}
         function noteActivity(){lastActivity=performance.now();}
@@ -1324,6 +1325,7 @@
         document.getElementById('ranking-export').onclick=()=>{const quote=v=>'"'+String(v).replace(/^[=+@\-\t\r]/,m=>"'"+m).replaceAll('"','""')+'"';const rows=[['mode','rank','name','score','kills']];for(const [mode,list] of Object.entries(rankings()))list.forEach((r,i)=>rows.push([mode,i+1,r.name||'ゲスト',r.score,r.kills]));const url=URL.createObjectURL(new Blob(['\uFEFF'+rows.map(r=>r.map(quote).join(',')).join('\r\n')],{type:'text/csv;charset=utf-8'}));const a=document.createElement('a');a.href=url;a.download='cyber-starfighter-ranking.csv';a.click();setTimeout(()=>URL.revokeObjectURL(url),1000);};
         document.getElementById('ranking-reset').onclick=()=>{if(confirm('全ランキングと最高スコアを初期化する？')){localStorage.removeItem('cyber-rankings');localStorage.removeItem('cyber-best');stages.forEach((_,i)=>localStorage.removeItem('cyber-stage-best-'+i));}};
         function startNewGame() {
+            if(!demoMode&&secondPlayerJoined&&connectedPads().length<2){returnToTitle();return;}setCoop(!demoMode&&secondPlayerJoined);
             noteActivity();exhibitionElapsed=0;hazardNext=0;musicBeat=0;musicNext=0;document.getElementById('hazard-warning').hidden=true;comboCount=0;comboUntil=0;updateCombo();reactionAt=performance.now();reactionHP=100;reactionKills=0;reactionBoost=100;reactionIdle=false;reactionCritical=false;
             if(!demoMode)initAudio();
             clearRouteWorld();routeIndex=0;routeFighting=false;arenaDecor.visible=gameMode==='challenge';
@@ -1723,7 +1725,7 @@
         function animate(now) {
             requestAnimationFrame(animate);
             const step=1000/60;
-            if(!document.hidden)updateMenuPad(now);const coopButton=document.getElementById('coop-start');coopButton.disabled=document.getElementById('coop-challenge').disabled=connectedPads().length<2;
+            if(!document.hidden){updatePartyMenu();updateMenuPad(now);}
             if(!document.hidden&&demoMode&&now-demoStarted>45000){returnToTitle();return;}
             if(!document.hidden&&!demoMode&&demoToggle.checked&&!document.getElementById('start-overlay').classList.contains('hidden')&&now-lastActivity>20000){startDemo();return;}
             if(exhibitionToggle.checked&&!document.hidden&&((isGameActive||paused)&&now-lastActivity>60000||isGameOver&&now-lastActivity>20000))returnToTitle();
