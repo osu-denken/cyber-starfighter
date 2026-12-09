@@ -45,3 +45,5 @@
 #mission-radio[data-source='AI生成']{border-color:#b8a2ff;color:#e2d8ff}#mission-radio[data-source='生成中']{color:#aab9ca}#dialogue-test-result{overflow-wrap:anywhere}
 
 #mission-radio[data-source='定型文']{color:#fff}#mission-radio[data-source='AI生成']{color:#c8adff;border-color:#b8a2ff}
+
+#route-progress{position:fixed;z-index:5;top:100px;left:50%;transform:translateX(-50%);display:flex;gap:5px;max-width:92vw;pointer-events:none}#route-progress span{font-size:11px;padding:5px 8px;background:#081321dd;border-bottom:2px solid #42566b;color:#9aafc0;white-space:nowrap}#route-progress .current{border-color:#6de6ff;color:#e1fbff}#route-progress .done{border-color:#62d8a8;color:#62d8a8}#combo-display{position:fixed;z-index:6;top:35%;right:8%;font-size:clamp(16px,3vw,28px);font-weight:800;color:#ffd477;text-shadow:0 2px 8px #000;pointer-events:none}#route-progress[hidden],#combo-display[hidden],body:not(.playing) #route-progress,body:not(.playing) #combo-display{display:none}@media(max-width:600px){#route-progress{top:125px}#route-progress span{font-size:9px;padding:4px}}

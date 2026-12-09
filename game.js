@@ -134,6 +134,7 @@
             const station=new THREE.Mesh(new THREE.TorusGeometry(24,2,8,48),new THREE.MeshPhongMaterial({color:0x3b536c,emissive:0x17394c}));station.position.copy(routePoints[3]).add(new THREE.Vector3(0,0,-30));routeWorld.add(station);
         }
         function updateRouteHUD(){
+            const progress=document.getElementById('route-progress');progress.hidden=gameMode!=='stage'||trainingStep>=0;for(const [i,node] of Array.from(progress.children).entries()){node.classList.toggle('done',i<routeIndex);node.classList.toggle('current',i===routeIndex);node.textContent=(i+1)+' '+(routeNames[i]||'');}
             const el=document.getElementById('route-objective');
             el.hidden=gameMode!=='stage'||trainingStep>=0;
             if(el.hidden)return;
@@ -150,7 +151,7 @@
         }
         function updateRoute(){
             if(routeFighting){
-                if(targets.length)return;
+                if(routeIndex===routePoints.length-1?targets.some(t=>t.userData.isBoss):targets.length)return;
                 if(routeIndex===routePoints.length-1){localStorage.setItem('cyber-cleared-'+stageIndex,'true');localStorage.setItem('cyber-unlocked-stage',String(Math.max(Number(localStorage.getItem('cyber-unlocked-stage'))||0,Math.min(stageIndex+1,stages.length-1))));endGame('MISSION COMPLETE');return;}
                 routeIndex++;routeFighting=false;restoreWingman();playerHP=Math.min(MAX_PLAYER_HP,playerHP+20);updatePlayerHPUI();radio(['','小惑星帯に入る。岩にぶつからないように。','敵の防衛施設が見えてきた。警戒して進もう。','敵旗艦を捕捉した。最後の戦闘だ。'][routeIndex]);
             }else if(playerDrone.position.distanceTo(routePoints[routeIndex])<12){
@@ -1169,10 +1170,13 @@
         }
 
         // --- 自機被弾ダメージ処理 ---
+        let comboCount=0,comboUntil=0;
+        function updateCombo(){const el=document.getElementById('combo-display');el.hidden=comboCount<2;el.textContent=comboCount+' COMBO +' + Math.round(100*(Math.min(3,1+Math.floor(comboCount/2)*.25)-1))+' pt';}
         function damagePlayer(amount) {
             if (invulnerableTimer > 0 || !isGameActive) return;
 
             playerHP = Math.max(0, playerHP - amount);
+            comboCount=0;updateCombo();
             invulnerableTimer = 45; // 約0.75秒間の無敵時間
             updatePlayerHPUI();
 
@@ -1318,7 +1322,7 @@
         document.getElementById('ranking-export').onclick=()=>{const quote=v=>'"'+String(v).replace(/^[=+@\-\t\r]/,"'        function startNewGame() {").replaceAll('"','""')+'"';const rows=[['mode','rank','name','score','kills']];for(const [mode,list] of Object.entries(rankings()))list.forEach((r,i)=>rows.push([mode,i+1,r.name||'ゲスト',r.score,r.kills]));const url=URL.createObjectURL(new Blob(['\uFEFF'+rows.map(r=>r.map(quote).join(',')).join('\r\n')],{type:'text/csv;charset=utf-8'}));const a=document.createElement('a');a.href=url;a.download='cyber-starfighter-ranking.csv';a.click();setTimeout(()=>URL.revokeObjectURL(url),1000);};
         document.getElementById('ranking-reset').onclick=()=>{if(confirm('全ランキングと最高スコアを初期化する？')){localStorage.removeItem('cyber-rankings');localStorage.removeItem('cyber-best');stages.forEach((_,i)=>localStorage.removeItem('cyber-stage-best-'+i));}};
         function startNewGame() {
-            noteActivity();exhibitionElapsed=0;reactionAt=performance.now();reactionHP=100;reactionKills=0;reactionBoost=100;reactionIdle=false;
+            noteActivity();exhibitionElapsed=0;comboCount=0;comboUntil=0;updateCombo();reactionAt=performance.now();reactionHP=100;reactionKills=0;reactionBoost=100;reactionIdle=false;
             if(!demoMode)initAudio();
             clearRouteWorld();routeIndex=0;routeFighting=false;arenaDecor.visible=gameMode==='challenge';
             document.getElementById('mission-radio').hidden=true;
@@ -1442,6 +1446,7 @@
                 const ax2 = gp.axes[2] !== undefined ? applyDeadzone(gp.axes[2]) : 0;
                 const ax3 = gp.axes[3] !== undefined ? applyDeadzone(gp.axes[3]) : 0;
 
+                const pausePressed=!!gp.buttons[9]?.pressed;if(pausePressed&&!pausePadHeld&&isGameActive&&!demoMode){pausePadHeld=true;togglePause();return;}pausePadHeld=pausePressed;
                 const pressed = gp.buttons.some(b => b.pressed);
                 if (pressed && !padPressed && !isGameActive && !paused && document.getElementById('loading-overlay').classList.contains('hidden') && (performance.now()-gameOverTimestamp>1000)) {
                     if(!document.getElementById('start-overlay').classList.contains('hidden'))selectStage(0);
@@ -1692,13 +1697,14 @@
         }
 
         // --- メインアニメーションループ ---
-        let lastHudUpdate=0;
+        let lastHudUpdate=0,pausePadHeld=false;
         function animate(now) {
             requestAnimationFrame(animate);
             const step=1000/60;
             if(!document.hidden&&demoMode&&now-demoStarted>45000){returnToTitle();return;}
             if(!document.hidden&&!demoMode&&demoToggle.checked&&!document.getElementById('start-overlay').classList.contains('hidden')&&now-lastActivity>20000){startDemo();return;}
             if(exhibitionToggle.checked&&!document.hidden&&((isGameActive||paused)&&now-lastActivity>60000||isGameOver&&now-lastActivity>20000))returnToTitle();
+            if(paused&&!document.hidden){const pressed=Array.from(navigator.getGamepads?.()||[]).some(g=>g?.buttons[9]?.pressed);if(pressed&&!pausePadHeld)togglePause();pausePadHeld=pressed;}
             if(paused||document.hidden){lastFrameTime=now;return;}
             if(now-lastFrameTime<step-.5)return;
             const steps=Math.min(5,Math.max(1,Math.floor((now-lastFrameTime+.5)/step)));
@@ -1723,6 +1729,7 @@
         }
         function simulate(now){
             observePlayer(now);
+            if(comboCount&&now>comboUntil){comboCount=0;updateCombo();}
             const deltaSec=1/60;
             if(wingmanInvulnerable>0)wingmanInvulnerable--;
             if(exhibitionToggle.checked&&isGameActive&&trainingStep<0&&gameMode==='stage'){exhibitionElapsed+=deltaSec;if(exhibitionElapsed>=300){endGame('TIME UP!');return;}}
@@ -1818,6 +1825,7 @@
                             if (isGameActive) {
                                 score += t.userData.points;
                                 killsCount += 1;
+                                if(trainingStep<0){comboCount=performance.now()<comboUntil?comboCount+1:1;comboUntil=performance.now()+8000;score+=Math.round(100*(Math.min(3,1+Math.floor(comboCount/2)*.25)-1));updateCombo();}
                                 document.getElementById('score-display').textContent = score;
                                 // 撃破地点にパワーアップアイテムをドロップ！
                                 spawnDropItem(t.position, t.userData.isHeavy);
