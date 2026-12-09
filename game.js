@@ -1051,6 +1051,47 @@
         }
 
         // --- ゲーム開始・リセット・終了処理 ---
+        let trainingStep = -1, trainingHold = 0, trainingYaw = 0, trainingPitch = 0;
+        const trainingPanel = document.getElementById('training-hud');
+        const trainingEnabled = document.getElementById('training-enabled');
+        trainingEnabled.checked = localStorage.getItem('cyber-training-done') !== 'true';
+        trainingEnabled.onchange = () => localStorage.setItem('cyber-training-done',String(!trainingEnabled.checked));
+        const lessons = [
+            ['移動してみよう','WASD','左スティック','左のMOVEスティック'],
+            ['機首を動かそう','矢印キー / ドラッグ','右スティック','右のAIMスティック'],
+            ['上昇・下降しよう','E / Q','R / L','上昇 / 下降ボタン'],
+            ['レーザーを撃とう','Space','A / B / R2','FIREボタン'],
+            ['ブーストしよう','Shift','L2 / X / Y','BOOSTボタン']
+        ];
+        function showLesson() {
+            const lesson = lessons[trainingStep];
+            if (!lesson) return;
+            document.getElementById('training-progress').textContent = 'FLIGHT TRAINING  '+(trainingStep+1)+' / '+lessons.length;
+            document.getElementById('training-title').textContent = lesson[0];
+            const pad = Array.from(navigator.getGamepads?.() || []).some(Boolean);
+            document.getElementById('training-hint').textContent = lesson[pad?2:matchMedia('(pointer:coarse)').matches?3:1];
+            trainingYaw=playerState.yaw;trainingPitch=playerState.pitch;
+        }
+        function finishTraining() {
+            if(trainingStep<0)return;
+            trainingStep=-1;trainingPanel.hidden=true;
+            localStorage.setItem('cyber-training-done','true');trainingEnabled.checked=false;
+            lasers.forEach(l=>scene.remove(l));lasers=[];
+            playerHP=MAX_PLAYER_HP;boostEnergy=MAX_BOOST;boostOverheat=false;updatePlayerHPUI();updateBoostUI();
+            deployWave();
+        }
+        document.getElementById('skip-training').onclick=finishTraining;
+        document.getElementById('open-settings').onclick=()=>{document.getElementById('start-overlay').classList.add('hidden');document.getElementById('settings-overlay').classList.remove('hidden');};
+        document.getElementById('close-settings').onclick=()=>{document.getElementById('settings-overlay').classList.add('hidden');document.getElementById('start-overlay').classList.remove('hidden');};
+        function updateTraining(moveX,moveZ,moveY,lookX,lookY,firing,boosting) {
+            if(trainingStep<0)return;
+            const done=[Math.hypot(moveX,moveZ)>.2,Math.abs(lookX)+Math.abs(lookY)>.2||Math.abs(playerState.yaw-trainingYaw)+Math.abs(playerState.pitch-trainingPitch)>.15,Math.abs(moveY)>.2,firing,boosting][trainingStep];
+            if(done)trainingHold++;
+            if(trainingHold>= (trainingStep===3?1:12)){
+                trainingHold=0;trainingStep++;
+                if(trainingStep>=lessons.length)finishTraining();else showLesson();
+            }
+        }
         function startNewGame() {
             initAudio();
             paused = false; document.body.classList.add('playing');
@@ -1094,7 +1135,9 @@
             wave = 1; waveDelay = 0;
             wingmanCommand = 0; currentTacticMode = 'BALANCED'; lastAiEvalTime = 0;
             commandButton.textContent = 'AI：自動';
-            deployWave();
+            trainingStep = trainingEnabled.checked ? 0 : -1; trainingHold=0;
+            trainingPanel.hidden=trainingStep<0;
+            if(trainingStep<0)deployWave();else {updateWaveHUD();showLesson();}
 
             // 自機位置リセット
             playerState.position.set(0, 4, 18);
@@ -1162,7 +1205,7 @@
                 const ax3 = gp.axes[3] !== undefined ? applyDeadzone(gp.axes[3]) : 0;
 
                 const pressed = gp.buttons.some(b => b.pressed);
-                if (pressed && !padPressed && !isGameActive && !paused && !isAiLoading && (performance.now()-gameOverTimestamp>1000)) startNewGame();
+                if (pressed && !padPressed && !isGameActive && !paused && document.getElementById('settings-overlay').classList.contains('hidden') && (performance.now()-gameOverTimestamp>1000)) startNewGame();
                 padPressed = pressed;
                 // 移動・カメラ操作マッピング
                 moveX = ax0;
@@ -1209,6 +1252,7 @@
             if (keys['ShiftLeft'] || keys['ShiftRight'] || keys['KeyB']) isBoosting = true;
             if (keys['Space']) isFiring = true;
 
+            updateTraining(moveX,moveZ,moveY,lookX,lookY,isFiring,isBoosting);
             // ブースターエネルギー消費＆自動チャージ計算
             if (unlimitedBoostTimer > 0) {
                 unlimitedBoostTimer--;
@@ -1400,7 +1444,7 @@
 
             if (paused) { renderer.render(scene, camera); return; }
             // ウェーブ進行・制限時間
-            if (isGameActive && targets.length === 0) {
+            if (isGameActive && trainingStep < 0 && targets.length === 0) {
                 if (wave === WAVE_COUNT) endGame('MISSION COMPLETE');
                 else {
                     waveDelay += deltaSec;
@@ -1412,7 +1456,7 @@
                     }
                 }
             }
-            if (isGameActive) {
+            if (isGameActive && trainingStep < 0) {
                 timeLeft -= deltaSec;
                 const timerDisplay = document.getElementById('timer-display');
                 if (timeLeft <= 0) {
