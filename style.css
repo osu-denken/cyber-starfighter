@@ -43,3 +43,5 @@
 #demo-banner{position:fixed;z-index:40;bottom:12px;left:50%;transform:translateX(-50%);background:#081321e8;color:#fff;padding:10px 18px;border:1px solid #78e9f5;border-radius:6px;pointer-events:none;text-align:center}#demo-banner[hidden]{display:none}#offline-report{white-space:pre-wrap;overflow-wrap:anywhere;text-align:left;font-size:12px}#ranking-name{max-width:100%;padding:8px;background:#132338;color:white;border:1px solid #52728b;border-radius:5px}
 
 #mission-radio[data-source='AI生成']{border-color:#b8a2ff;color:#e2d8ff}#mission-radio[data-source='生成中']{color:#aab9ca}#dialogue-test-result{overflow-wrap:anywhere}
+
+#mission-radio[data-source='定型文']{color:#fff}#mission-radio[data-source='AI生成']{color:#c8adff;border-color:#b8a2ff}

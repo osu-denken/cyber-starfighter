@@ -56,12 +56,13 @@
         function restoreWingman(full=false){wingmanHP=full?100:Math.min(100,wingmanHP+30);wingmanInvulnerable=0;if(isAiEnabled)spawnAiWingman();}
         function damageWingman(){if(!aiWingman||wingmanInvulnerable>0)return;wingmanHP=Math.max(0,wingmanHP-15);wingmanInvulnerable=45;createExplosion(aiWingman.position,0xb8a2ff);if(!wingmanHP){removeAiWingman();radio('僚機が撃墜された。次のエリアで復帰する。',false);}else if(wingmanHP<=30)radio('損傷が大きい。回避を優先する。');}
         let radioUntil=0;
+        let radioGeneration=null;
         function radio(message,generate=true){
             const el=document.getElementById('mission-radio'),seq=++radioSequence;
-            const show=(line,kind='定型文')=>{if(seq!==radioSequence||!isGameActive)return;el.dataset.source=kind;el.textContent='【'+kind+'】'+(isAiEnabled&&wingmanHP>0?'AI：':'管制：')+line;el.hidden=false;radioUntil=performance.now()+10000;};
-            if(!demoMode&&localStorage.getItem('cyber-dialogue')==='true'&&isAiEnabled&&generate&&wingmanHP>0&&window.generateDialogue){
-                show('応答を生成中…','生成中');radioUntil=performance.now()+65000;
-                window.generateDialogue('状況: '+message+'。自機HP '+playerHP+'、僚機HP '+wingmanHP+'、残敵 '+targets.length+'、戦術 '+currentTacticMode+'、'+(gameMode==='stage'?'エリア '+(routeIndex+1):'ウェーブ '+wave)).then(line=>line?show(line,'AI生成'):show(message,'定型文・'+(window.dialogueLastReason||'生成失敗'))).catch(()=>show(message,'定型文・生成失敗'));
+            const show=(line,kind='定型文')=>{if(!isGameActive)return;el.dataset.source=kind;el.textContent=(isAiEnabled&&wingmanHP>0?'AI：':'管制：')+line;el.hidden=false;radioUntil=performance.now()+10000;};
+            if(!demoMode&&localStorage.getItem('cyber-dialogue')==='true'&&isAiEnabled&&generate&&wingmanHP>0&&window.generateDialogue&&window.dialogueAvailable?.()&&!radioGeneration){
+                const token={};radioGeneration=token;
+                window.generateDialogue('状況: '+message+'。自機HP '+playerHP+'、僚機HP '+wingmanHP+'、残敵 '+targets.length+'、戦術 '+currentTacticMode).then(line=>{if(radioGeneration!==token)return;if(line)show(line,'AI生成');else if(seq===radioSequence)show(message);}).catch(()=>{if(radioGeneration===token&&seq===radioSequence)show(message);}).finally(()=>{if(radioGeneration===token)radioGeneration=null;});
             }else show(message);
         }
         function addStructure(p,kind){
@@ -1300,7 +1301,7 @@
         for(const event of ['keydown','pointerdown','touchstart'])window.addEventListener(event,e=>{if(demoMode){e.preventDefault();e.stopImmediatePropagation();stopDemo();}},{capture:true,passive:false});
         for(const event of ['keydown','pointerdown','pointermove','touchstart'])window.addEventListener(event,noteActivity,{passive:true});
         function returnToTitle(){
-            demoMode=false;document.getElementById('demo-banner').hidden=true;paused=false;isGameActive=false;isGameOver=false;radioSequence++;clearInput();
+            demoMode=false;document.getElementById('demo-banner').hidden=true;paused=false;isGameActive=false;isGameOver=false;radioSequence++;radioGeneration=null;clearInput();
             document.body.classList.remove('playing');
             for(const id of ['pause-overlay','gameover-overlay','stage-overlay','ranking-overlay'])document.getElementById(id).classList.add('hidden');
             document.getElementById('mission-radio').hidden=true;
@@ -1326,7 +1327,7 @@
             paused = false; document.body.classList.add('playing');
             document.getElementById('pause-overlay').classList.add('hidden');
             playerState.shootCooldown = 0;
-            restoreWingman(true);radioSequence++;
+            restoreWingman(true);radioSequence++;radioGeneration=null;
             lockedTarget=null;missileCooldown=0;
             particles.forEach(p => retireObject(p)); particles = [];
             playerState.position.set(0,4,18);
@@ -1384,7 +1385,7 @@
             if(demoMode){returnToTitle();return;}
             isGameActive = false;
             isGameOver = true;
-            saveRanking();noteActivity();radioSequence++;document.getElementById('ranking-name').value='';document.getElementById('save-name').textContent='名前を保存';
+            saveRanking();noteActivity();radioSequence++;radioGeneration=null;document.getElementById('ranking-name').value='';document.getElementById('save-name').textContent='名前を保存';
             document.body.classList.remove('playing');
             const bestKey=gameMode==='stage'?'cyber-stage-best-'+stageIndex:'cyber-best';
             document.getElementById('next-stage').hidden=!(gameMode==='stage'&&reasonTitle==='MISSION COMPLETE'&&stageIndex<stages.length-1);
