@@ -93,6 +93,16 @@
                 break;
             }
         }
+        const retiredResources=new Set();
+        function retireObject(object){
+            scene.remove(object);
+            object.traverse(o=>{if(o.geometry)retiredResources.add(o.geometry);if(o.material)for(const m of [].concat(o.material))retiredResources.add(m);});
+        }
+        function releaseRetired(){
+            if(!retiredResources.size)return;
+            scene.traverse(o=>{retiredResources.delete(o.geometry);if(o.material)for(const m of [].concat(o.material))retiredResources.delete(m);});
+            for(const r of retiredResources)r.dispose();retiredResources.clear();
+        }
         function clearRouteWorld(){
             if(routeWorld){scene.remove(routeWorld);routeWorld.traverse(o=>{o.geometry?.dispose();if(o.material&&!Array.isArray(o.material))o.material.dispose();});routeWorld=null;routeGate=null;}
         }
@@ -318,7 +328,7 @@
                 }
             } catch (e) {
                 console.warn('AI inference skipped:', e);
-                aiClassifier=null;updateAiToggleButton();document.getElementById('btn-retry-ai').hidden=false;
+                aiClassifier=null;window.resetAiModel?.();updateAiToggleButton();document.getElementById('btn-retry-ai').hidden=false;
             } finally {
                 isAiThinking = false;
             }
@@ -725,7 +735,7 @@
         function removeAiWingman() {
             if (!aiWingman) return;
             createExplosion(aiWingman.position, 0xc084fc);
-            scene.remove(aiWingman);
+            retireObject(aiWingman);
             aiWingman = null;
         }
 
@@ -774,7 +784,7 @@
                     fireAiWingmanLaser(nearestBullet.position);
                     const idx = enemyBullets.indexOf(nearestBullet);
                     if (idx !== -1) {
-                        scene.remove(nearestBullet);
+                        retireObject(nearestBullet);
                         enemyBullets.splice(idx, 1);
                     }
                 }
@@ -1006,6 +1016,7 @@
 
         // --- ブースター発動時の機体軌跡（スピードリング・トレイル） ---
         function spawnBoostTrail() {
+            if(boostTrails.length>=20)return;
             const ringGeo = new THREE.RingGeometry(0.55, 0.75, 16);
             const ringMat = new THREE.MeshBasicMaterial({
                 color: unlimitedBoostTimer > 0 ? 0xfacc15 : 0x38bdf8,
@@ -1023,6 +1034,7 @@
 
         // --- 敵からの狙撃エネルギー弾発射 ---
         function fireEnemyBullet(enemyGroup, spread = 0) {
+            if(enemyBullets.length>=160)return;
             const isHeavy = enemyGroup.userData.isHeavy;
             const bulletGroup = new THREE.Group();
 
@@ -1094,7 +1106,8 @@
 
         // --- 爆発パーティクル演出 ---
         function createExplosion(pos, color = 0xf43f5e) {
-            const count = 32;
+            const count = Math.min(20,240-particles.length);
+            if(count<=0)return;
             const geo = new THREE.TetrahedronGeometry(0.23);
             const mat = new THREE.MeshBasicMaterial({ color: color });
 
@@ -1198,13 +1211,13 @@
             document.getElementById('training-hint').textContent = lesson[pad?2:matchMedia('(pointer:coarse)').matches?3:1];
             trainingYaw=playerState.yaw;trainingPitch=playerState.pitch;
             if(trainingStep===5){
-                lasers.forEach(l=>scene.remove(l));lasers=[];
+                lasers.forEach(l=>retireObject(l));lasers=[];
                 spawnTarget();const target=targets[targets.length-1];
                 target.position.copy(playerDrone.position).add(new THREE.Vector3(0,0,-18).applyAxisAngle(new THREE.Vector3(0,1,0),playerState.yaw));
                 target.userData.hp=2;target.userData.maxHp=2;updateWaveHUD();
             }
             if(trainingStep===6){
-                dropItems.forEach(d=>scene.remove(d));dropItems=[];
+                dropItems.forEach(d=>retireObject(d));dropItems=[];
                 playerHP=70;updatePlayerHPUI();
                 spawnDropItem(playerDrone.position.clone().add(new THREE.Vector3(0,0,-8).applyAxisAngle(new THREE.Vector3(0,1,0),playerState.yaw)),false,'heal');
                 dropItems[0].userData.life=Infinity;
@@ -1214,10 +1227,10 @@
             if(trainingStep<0)return;
             trainingStep=-1;trainingPanel.hidden=true;
             localStorage.setItem('cyber-training-done','true');trainingEnabled.checked=false;
-            lasers.forEach(l=>scene.remove(l));lasers=[];
-            targets.forEach(t=>scene.remove(t));targets=[];
-            dropItems.forEach(d=>scene.remove(d));dropItems=[];
-            enemyBullets.forEach(b=>scene.remove(b));enemyBullets=[];
+            lasers.forEach(l=>retireObject(l));lasers=[];
+            targets.forEach(t=>retireObject(t));targets=[];
+            dropItems.forEach(d=>retireObject(d));dropItems=[];
+            enemyBullets.forEach(b=>retireObject(b));enemyBullets=[];
             score=0;killsCount=0;document.getElementById('score-display').textContent='0';
             playerHP=MAX_PLAYER_HP;boostEnergy=MAX_BOOST;boostOverheat=false;updatePlayerHPUI();updateBoostUI();
             beginMission();
@@ -1243,7 +1256,7 @@
             paused = false; document.body.classList.add('playing');
             document.getElementById('pause-overlay').classList.add('hidden');
             playerState.shootCooldown = 0;
-            particles.forEach(p => scene.remove(p)); particles = [];
+            particles.forEach(p => retireObject(p)); particles = [];
             playerState.position.set(0,4,18);
             score = 0;
             killsCount = 0;
@@ -1268,15 +1281,15 @@
             document.getElementById('gameover-overlay').classList.add('hidden');
 
             // 既存オブジェクトのクリア
-            lasers.forEach(l => scene.remove(l));
+            lasers.forEach(l => retireObject(l));
             lasers = [];
-            enemyBullets.forEach(b => scene.remove(b));
+            enemyBullets.forEach(b => retireObject(b));
             enemyBullets = [];
-            dropItems.forEach(d => scene.remove(d));
+            dropItems.forEach(d => retireObject(d));
             dropItems = [];
-            boostTrails.forEach(tr => scene.remove(tr));
+            boostTrails.forEach(tr => retireObject(tr));
             boostTrails = [];
-            targets.forEach(t => scene.remove(t));
+            targets.forEach(t => retireObject(t));
             targets = [];
             wave = 1; waveDelay = 0;
             wingmanCommand = 0; currentTacticMode = 'BALANCED'; lastAiEvalTime = 0;
@@ -1354,7 +1367,10 @@
                 const ax3 = gp.axes[3] !== undefined ? applyDeadzone(gp.axes[3]) : 0;
 
                 const pressed = gp.buttons.some(b => b.pressed);
-                if (pressed && !padPressed && !isGameActive && !paused && document.getElementById('settings-overlay').classList.contains('hidden') && (performance.now()-gameOverTimestamp>1000)) startNewGame();
+                if (pressed && !padPressed && !isGameActive && !paused && document.getElementById('loading-overlay').classList.contains('hidden') && (performance.now()-gameOverTimestamp>1000)) {
+                    if(!document.getElementById('start-overlay').classList.contains('hidden'))openStageSelect();
+                    else if(!document.getElementById('gameover-overlay').classList.contains('hidden'))startNewGame();
+                }
                 padPressed = pressed;
                 // 移動・カメラ操作マッピング
                 moveX = ax0;
@@ -1596,11 +1612,16 @@
         let lastHudUpdate=0;
         function animate(now) {
             requestAnimationFrame(animate);
-            if (now-lastFrameTime < 1000/60-0.5) return;
-            const deltaSec = 1/60;
-            lastFrameTime = Math.max(lastFrameTime + 1000/60, now-1000/60);
-
-            if (paused) { renderer.render(scene, camera); return; }
+            const step=1000/60;
+            if(paused||document.hidden){lastFrameTime=now;return;}
+            if(now-lastFrameTime<step-.5)return;
+            const steps=Math.min(5,Math.max(1,Math.floor((now-lastFrameTime+.5)/step)));
+            lastFrameTime=Math.max(lastFrameTime+steps*step,now-step);
+            for(let i=0;i<steps;i++)simulate(now);
+            releaseRetired();renderer.render(scene,camera);
+        }
+        function simulate(now){
+            const deltaSec=1/60;
             // ウェーブ進行・制限時間
             if(isGameActive&&trainingStep<0&&gameMode==='stage')updateRoute();
             if (isGameActive && trainingStep < 0 && gameMode==='challenge' && targets.length === 0) {
@@ -1650,7 +1671,7 @@
             updateGamepad();
             starField.position.copy(camera.position);
             if (isGameActive && now-lastHudUpdate>=50) {lastHudUpdate=now;updateCombatHUD();}
-            if (!isGameActive) { renderer.render(scene,camera); return; }
+            if (!isGameActive) return;
 
             // レーザー弾の移動と当たり判定
             for (let i = lasers.length - 1; i >= 0; i--) {
@@ -1692,7 +1713,7 @@
                                 spawnDropItem(t.position, t.userData.isHeavy);
                             }
 
-                            scene.remove(t);
+                            retireObject(t);
                             targets.splice(j, 1);
                             updateWaveHUD();
                         } else {
@@ -1705,7 +1726,7 @@
                 }
 
                 if (hit || l.userData.life <= 0) {
-                    scene.remove(l);
+                    retireObject(l);
                     lasers.splice(i, 1);
                 }
             }
@@ -1782,7 +1803,7 @@
                 }
 
                 if (removeBullet) {
-                    scene.remove(b);
+                    retireObject(b);
                     enemyBullets.splice(i, 1);
                 }
             }
@@ -1827,13 +1848,13 @@
                         showToast('BONUS CRYSTAL! (+500 PTS)', 'bg-amber-400 text-slate-950');
                     }
 
-                    scene.remove(item);
+                    retireObject(item);
                     dropItems.splice(i, 1);
                     continue;
                 }
 
                 if (item.userData.life <= 0) {
-                    scene.remove(item);
+                    retireObject(item);
                     dropItems.splice(i, 1);
                 }
             }
@@ -1845,7 +1866,7 @@
                 tr.material.opacity *= 0.86;
                 tr.userData.life--;
                 if (tr.userData.life <= 0) {
-                    scene.remove(tr);
+                    retireObject(tr);
                     boostTrails.splice(i, 1);
                 }
             }
@@ -1857,12 +1878,11 @@
                 p.scale.multiplyScalar(0.93);
                 p.userData.life--;
                 if (p.userData.life <= 0) {
-                    scene.remove(p);
+                    retireObject(p);
                     particles.splice(i, 1);
                 }
             }
 
-            renderer.render(scene, camera);
         }
 
         // --- イベントリスナー設定 ---

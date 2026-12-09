@@ -5,6 +5,7 @@ const load=src=>timeout(new Promise((resolve,reject)=>{const s=document.createEl
 let worker, pending=new Map(), sequence=0, modelLoadPromise=null;
 function stopWorker(){worker?.terminate();worker=null;for(const p of pending.values())p.reject(new Error('AI worker stopped'));pending.clear();}
 function request(type,args={},progress){return new Promise((resolve,reject)=>{const id=++sequence;pending.set(id,{resolve,reject,progress});worker.postMessage({id,type,...args});});}
+window.resetAiModel=()=>{stopWorker();modelLoadPromise=null;};
 window.loadAiModel=()=>{
  if(modelLoadPromise)return modelLoadPromise;
  modelLoadPromise=(async()=>{
