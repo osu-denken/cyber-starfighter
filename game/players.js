@@ -63,3 +63,19 @@ export function updatePlayerBoost(player, requested, max=100) {
     }
     return {active,overheated};
 }
+
+export function createPlayerLasers(player, THREE) {
+    if(!player.ship||player.hp<=0||player.shootCooldown>0)return [];
+    player.shootCooldown=10;
+    const geometry=new THREE.CylinderGeometry(.08,.08,3.2,8);
+    geometry.rotateX(Math.PI/2);
+    const orient=v=>v.applyAxisAngle(new THREE.Vector3(1,0,0),player.pitch).applyAxisAngle(new THREE.Vector3(0,1,0),player.yaw);
+    return [-1.85,1.85].map((x,i)=>{
+        const color=player.id===0?[0x38bdf8,0xf43f5e][i]:0x55ddba;
+        const laser=new THREE.Mesh(geometry,new THREE.MeshBasicMaterial({color}));
+        laser.position.copy(player.ship.position).add(orient(new THREE.Vector3(x,-.02,-.6)));
+        laser.rotation.copy(player.ship.rotation);
+        laser.userData={velocity:orient(new THREE.Vector3(0,0,-2)),life:80,owner:player.id};
+        return laser;
+    });
+}

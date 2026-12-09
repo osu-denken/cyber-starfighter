@@ -1,4 +1,4 @@
-const {connectedPads,controllerSources,remotePad,sourcePad,sourceConnected,stages,rankings,addRanking,renameRanking,createResourceManager,applyDamage,updateRescue,resetRescue,createPlayerState,advanceFlight,updatePlayerBoost,readFlightInput,mergeLocalInput}=window.cyberGameModules;
+const {connectedPads,controllerSources,remotePad,sourcePad,sourceConnected,stages,rankings,addRanking,renameRanking,createResourceManager,applyDamage,updateRescue,resetRescue,createPlayerState,advanceFlight,updatePlayerBoost,readFlightInput,mergeLocalInput,createPlayerLasers}=window.cyberGameModules;
 
         /**
          * 3D Gamepad Tester & Cyber Starfighter
@@ -437,7 +437,6 @@ const {connectedPads,controllerSources,remotePad,sourcePad,sourceConnected,stage
         let arenaDecor, starField,coop=false,coopCamera=null,coopPads=[];
         function spawnCoop(){if(!coop||humanPlayers[1].ship||humanPlayers[1].hp<=0)return;humanPlayers[1].velocity=new THREE.Vector3();humanPlayers[1].ship=humanPlayers[0].ship.clone(true);humanPlayers[1].ship.visible=true;humanPlayers[1].ship.position.set(0,0,0);humanPlayers[1].ship.rotation.set(0,0,0);humanPlayers[1].ship.scale.set(1,1,1);const originals=new Map();humanPlayers[1].ship.traverse(o=>{if(o.isLight){o.color.setHex(0x55ddba);o.intensity=1.8;}if(!o.isMesh)return;o.geometry=o.geometry.clone();const old=o.material;if(!originals.has(old)){const m=old.clone();if(m.color&&[0x38bdf8,0x62f5ff,0x0284c7].includes(m.color.getHex()))m.color.setHex(0x55ddba);if(m.emissive&&m.emissive.getHex()!==0)m.emissive.setHex(0x087e68);if(m.specular&&m.specular.getHex()===0x38bdf8)m.specular.setHex(0x55ddba);originals.set(old,m);}o.material=originals.get(old);if(o.geometry.type==='SphereGeometry'&&o.material.wireframe){o.material.opacity=0;o.name='coop-shield';}if(o.geometry.type==='ConeGeometry'&&o.material.transparent&&o.material.type==='MeshBasicMaterial'){o.name='coop-flame';o.scale.set(1,1,1);o.material.opacity=.85;}});humanPlayers[1].ship.position.copy(humanPlayers[0].ship.position).add(new THREE.Vector3(-4,1.5,2));scene.add(humanPlayers[1].ship);}
         function removeCoop(){if(humanPlayers[1].ship){retireObject(humanPlayers[1].ship);humanPlayers[1].ship=null;}}
-        function fireCoopLaser(target){if(!humanPlayers[1].ship)return;playSound('shoot');const geo=new THREE.CylinderGeometry(.08,.08,2.8,8);geo.rotateX(Math.PI/2);const laser=new THREE.Mesh(geo,new THREE.MeshBasicMaterial({color:0x55ddba}));laser.position.copy(humanPlayers[1].ship.position);const dir=target.sub(humanPlayers[1].ship.position).normalize();laser.quaternion.setFromUnitVectors(new THREE.Vector3(0,0,-1),dir);laser.userData={velocity:dir.multiplyScalar(2),life:75,owner:1};scene.add(laser);lasers.push(laser);}
         let combatStats=Array.from({length:3},()=>({kills:0,damage:0,rescues:0}));
         
         function damageCoop(amount){damageHuman(1,amount);}
@@ -462,7 +461,7 @@ if(boost&&Math.abs(v.x)<=.05&&Math.abs(v.y)<=.05&&Math.abs(v.z)<=.05)v.z=-1;
 p.position.copy(p.ship.position);
 advanceFlight(p,{x:v.x,y:v.y,z:v.z,lookX:input.lookX,lookY:input.lookY,boost},gameMode==='stage',THREE.Vector3);
 resolveRouteCollision(p.position,p.velocity,damageCoop);if(!p.ship)return;p.ship.position.copy(p.position);
-humanPlayers[1].ship.traverse(o=>{if(o.name==='coop-flame'){o.scale.z=boost?2.2:1;o.material.opacity=boost?1:.85;}if(o.name==='coop-shield')o.material.opacity=humanPlayers[1].invulnerable>0?.35:0;});updateCoopMissile(gp);if(humanPlayers[1].shootCooldown>0)humanPlayers[1].shootCooldown--;if(input.fire&&humanPlayers[1].shootCooldown<=0){humanPlayers[1].shootCooldown=10;fireCoopLaser(humanPlayers[1].ship.position.clone().add(new THREE.Vector3(0,0,-100).applyAxisAngle(new THREE.Vector3(1,0,0),humanPlayers[1].pitch).applyAxisAngle(new THREE.Vector3(0,1,0),humanPlayers[1].yaw)));}if(v.lengthSq()>.01||input.fire)noteActivity();if(guideEnabled||coopGuideStep>0&&coopGuideStep<7){const now=performance.now(),done=[Math.hypot(input.x,input.z)>.2,Math.abs(input.lookX)+Math.abs(input.lookY)>.2,Math.abs(input.y)>.1,boost,input.fire,coopGuideMissile,coopGuidePicked][coopGuideStep];if(coopGuideStep<7&&((done&&now-coopGuideSince>800)||now-coopGuideSince>10000)){coopGuideStep++;coopGuideSince=now;}}}
+humanPlayers[1].ship.traverse(o=>{if(o.name==='coop-flame'){o.scale.z=boost?2.2:1;o.material.opacity=boost?1:.85;}if(o.name==='coop-shield')o.material.opacity=humanPlayers[1].invulnerable>0?.35:0;});updateCoopMissile(gp);if(humanPlayers[1].shootCooldown>0)humanPlayers[1].shootCooldown--;if(input.fire)fireLaser(humanPlayers[1]);if(v.lengthSq()>.01||input.fire)noteActivity();if(guideEnabled||coopGuideStep>0&&coopGuideStep<7){const now=performance.now(),done=[Math.hypot(input.x,input.z)>.2,Math.abs(input.lookX)+Math.abs(input.lookY)>.2,Math.abs(input.y)>.1,boost,input.fire,coopGuideMissile,coopGuidePicked][coopGuideStep];if(coopGuideStep<7&&((done&&now-coopGuideSince>800)||now-coopGuideSince>10000)){coopGuideStep++;coopGuideSince=now;}}}
 
         function initThree() {
             const container = document.getElementById('canvas-container');
@@ -1133,40 +1132,11 @@ humanPlayers[1].ship.traverse(o=>{if(o.name==='coop-flame'){o.scale.z=boost?2.2:
             if(lockProjection.z>1||lockProjection.z< -1||Math.abs(lockProjection.x)>1||Math.abs(lockProjection.y)>1)return;
             el.style.left=((lockProjection.x+1)*50)+'%';el.style.top=((1-lockProjection.y)*50)+'%';el.hidden=false;
         }
-        function fireLaser() {
-            if (humanPlayers[0].shootCooldown > 0) return;
-            humanPlayers[0].shootCooldown = 10; // フレーム間隔
-
+        function fireLaser(player=humanPlayers[0]){
+            const shots=createPlayerLasers(player,THREE);
+            if(!shots.length)return;
             playSound('shoot');
-
-            const laserGeo = new THREE.CylinderGeometry(0.08, 0.08, 3.2, 8);
-            laserGeo.rotateX(Math.PI / 2);
-
-            // 左右の翼端レーザーポッド先端から2発同時発射（Joy-Conカラー対応）
-            [
-                { x: -1.85, color: 0x38bdf8 },
-                { x: 1.85, color: 0xf43f5e }
-            ].forEach(wing => {
-                const laserMat = new THREE.MeshBasicMaterial({ color: wing.color });
-                const laser = new THREE.Mesh(laserGeo, laserMat);
-                
-                // 自機の向きに合わせて発射位置を計算
-                const offset = new THREE.Vector3(wing.x, -0.02, -0.6);
-                offset.applyAxisAngle(new THREE.Vector3(1, 0, 0), humanPlayers[0].pitch);
-                offset.applyAxisAngle(new THREE.Vector3(0, 1, 0), humanPlayers[0].yaw);
-                
-                laser.position.copy(humanPlayers[0].ship.position).add(offset);
-                laser.rotation.copy(humanPlayers[0].ship.rotation);
-
-                // 進行方向ベクトル
-                const velocity = new THREE.Vector3(0, 0, -2.0);
-                velocity.applyAxisAngle(new THREE.Vector3(1, 0, 0), humanPlayers[0].pitch);
-                velocity.applyAxisAngle(new THREE.Vector3(0, 1, 0), humanPlayers[0].yaw);
-
-                laser.userData = { velocity, life: 80,owner:0 };
-                scene.add(laser);
-                lasers.push(laser);
-            });
+            for(const shot of shots){scene.add(shot);lasers.push(shot);}
         }
 
         // --- 爆発パーティクル演出 ---
