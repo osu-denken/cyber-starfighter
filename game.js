@@ -126,6 +126,7 @@
             if(routeWorld)routeWorld.children.forEach(o=>{if(o.userData.routeIndex!==undefined){o.visible=o.userData.routeIndex>=routeIndex;o.material.opacity=o.userData.routeIndex===routeIndex?.95:.15;}});
         }
         function beginMission(){
+            arenaDecor.visible=gameMode==='challenge';scene.fog.density=gameMode==='stage'?.0018:.005;
             if(gameMode==='challenge'){deployWave();return;}
             routeIndex=0;routeFighting=false;buildRouteWorld();updateWaveHUD();radio(stages[stageIndex].name+'へ出撃。ゲートを目印に進もう。');
         }
@@ -217,7 +218,7 @@
                 isAiLoading = false;
                 progressWrap.classList.add('hidden');
                 updateAiToggleButton();
-                if (isAiEnabled) evaluateTacticsWithAI(true);
+                // 推論は出撃後に開始する。
             } catch (err) {
                 console.warn('Transformers.js model unavailable; continuing with fallback tactics:', err);
                 isAiLoading = false;
@@ -262,9 +263,9 @@
         window.initLocalAI = initLocalAI;
 
         async function evaluateTacticsWithAI(force = false) {
-            if (!isAiEnabled || isAiThinking || wingmanCommand !== 0) return;
+            if (!isGameActive || !isAiEnabled || isAiThinking || wingmanCommand !== 0) return;
             const now = performance.now();
-            if (!force && now - lastAiEvalTime < 4500) return; // 4.5秒ごとに戦況判断
+            if (!force && now - lastAiEvalTime < 12000) return; // 4.5秒ごとに戦況判断
 
             lastAiEvalTime = now;
             if (!aiClassifier) {
@@ -317,6 +318,7 @@
                 }
             } catch (e) {
                 console.warn('AI inference skipped:', e);
+                aiClassifier=null;updateAiToggleButton();document.getElementById('btn-retry-ai').hidden=false;
             } finally {
                 isAiThinking = false;
             }
@@ -421,6 +423,7 @@
         }
 
         // --- Three.js 3D空間のセットアップ ---
+        let arenaDecor, starField;
         function initThree() {
             const container = document.getElementById('canvas-container');
             scene = new THREE.Scene();
@@ -431,7 +434,7 @@
 
             renderer = new THREE.WebGLRenderer({ antialias: true });
             renderer.setSize(window.innerWidth, window.innerHeight);
-            renderer.setPixelRatio(Math.min(window.devicePixelRatio, 2));
+            renderer.setPixelRatio(Math.min(window.devicePixelRatio, matchMedia('(pointer:coarse)').matches?1:1.5));
             container.appendChild(renderer.domElement);
 
             // ライティング
@@ -449,14 +452,14 @@
             // サイバー空間のグリッド床
             gridHelper = new THREE.GridHelper(220, 55, 0x38bdf8, 0x1e293b);
             gridHelper.position.y = 0;
-            scene.add(gridHelper);
+            arenaDecor=new THREE.Group();scene.add(arenaDecor);arenaDecor.add(gridHelper);
 
             // 天井グリッド（上下の空間認識用）
             const topGrid = new THREE.GridHelper(220, 28, 0xf43f5e, 0x0f172a);
             topGrid.position.y = 40;
             topGrid.material.transparent = true;
             topGrid.material.opacity = 0.12;
-            scene.add(topGrid);
+            arenaDecor.add(topGrid);
             gridHelper.material.transparent = true;
             gridHelper.material.opacity = 0.30;
 
@@ -471,7 +474,7 @@
             }
             starsGeo.setAttribute('position', new THREE.BufferAttribute(starPositions, 3));
             const starsMat = new THREE.PointsMaterial({ color: 0x7dd3fc, size: 0.24, transparent: true, opacity: 0.85, fog: false });
-            const starField = new THREE.Points(starsGeo, starsMat);
+            starField = new THREE.Points(starsGeo, starsMat);starField.frustumCulled=false;
             scene.add(starField);
 
             // 周囲のネオンタワー（距離感の把握用）
@@ -486,7 +489,7 @@
                 const radius = 68 + Math.random() * 20;
                 const tower = new THREE.Mesh(towerGeo, towerMat);
                 tower.position.set(Math.cos(angle) * radius, 17.5, Math.sin(angle) * radius);
-                scene.add(tower);
+                arenaDecor.add(tower);
             }
 
             // 自機（SF戦闘機・サイバースターファイター）の構築
@@ -1233,7 +1236,7 @@
         }
         function startNewGame() {
             initAudio();
-            clearRouteWorld();routeIndex=0;routeFighting=false;
+            clearRouteWorld();routeIndex=0;routeFighting=false;arenaDecor.visible=gameMode==='challenge';
             document.getElementById('mission-radio').hidden=true;
             document.getElementById('mode-label').textContent=gameMode==='stage'?'AREA':'WAVE';
             document.getElementById('time-hud').hidden=gameMode==='stage';
@@ -1590,6 +1593,7 @@
         }
 
         // --- メインアニメーションループ ---
+        let lastHudUpdate=0;
         function animate(now) {
             requestAnimationFrame(animate);
             if (now-lastFrameTime < 1000/60-0.5) return;
@@ -1644,7 +1648,8 @@
 
             // ゲームパッド＆移動更新
             updateGamepad();
-            if (isGameActive) updateCombatHUD();
+            starField.position.copy(camera.position);
+            if (isGameActive && now-lastHudUpdate>=50) {lastHudUpdate=now;updateCombatHUD();}
             if (!isGameActive) { renderer.render(scene,camera); return; }
 
             // レーザー弾の移動と当たり判定

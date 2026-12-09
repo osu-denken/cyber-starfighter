@@ -1,84 +1,36 @@
-const status = document.getElementById('offline-status');
-let workerReady = false;
-
-if ('serviceWorker' in navigator) {
-    try {
-        await navigator.serviceWorker.register('./sw.js');
-        await navigator.serviceWorker.ready;
-        if (!navigator.serviceWorker.controller) {
-            await new Promise(resolve => {
-                navigator.serviceWorker.addEventListener('controllerchange', resolve, { once: true });
-                setTimeout(resolve, 5000);
-            });
-        }
-        workerReady = !!navigator.serviceWorker.controller;
-    } catch (error) {
-        console.warn('Service worker registration failed:', error);
-        status.textContent = 'オフライン準備失敗';
-    }
-}
-
-let modelLoadPromise = null;
-window.loadAiModel = () => {
-    if (modelLoadPromise) return modelLoadPromise;
-    const retry = document.getElementById('btn-retry-ai');
-    retry.hidden = true;
-    modelLoadPromise = (async () => {
-        document.getElementById('ai-tactic-badge').textContent = '推論モデルを準備中';
-        const { pipeline, env } = await import('https://cdn.jsdelivr.net/npm/@huggingface/transformers@3.4.0');
-        env.allowLocalModels = false;
-        env.useBrowserCache = true;
-        window.TransformersLib = { pipeline };
-        try { await navigator.storage?.persist?.(); } catch {}
-        await window.initLocalAI();
-    })().catch(error => {
-        console.warn('Transformers.js unavailable; fallback tactics remain active:', error);
-        document.getElementById('ai-tactic-badge').textContent = '戦術AIで援護中';
-        document.getElementById('ai-advice-text').textContent =
-            '推論モデルが読み込めないため、ルールベースの戦術AIで援護中。';
-        retry.hidden = false;
-        modelLoadPromise = null;
-    });
-    return modelLoadPromise;
+const status=document.getElementById('offline-status'), loading=document.getElementById('loading-overlay'), message=document.getElementById('loading-message'), bar=document.getElementById('loading-bar'), skip=document.getElementById('loading-skip');
+const title=document.getElementById('start-overlay');
+const timeout=(promise,ms)=>Promise.race([promise,new Promise((_,reject)=>setTimeout(()=>reject(new Error('timeout')),ms))]);
+const load=src=>timeout(new Promise((resolve,reject)=>{const s=document.createElement('script');s.src=src;s.onload=resolve;s.onerror=reject;document.head.append(s);}),30000);
+let worker, pending=new Map(), sequence=0, modelLoadPromise=null;
+function stopWorker(){worker?.terminate();worker=null;for(const p of pending.values())p.reject(new Error('AI worker stopped'));pending.clear();}
+function request(type,args={},progress){return new Promise((resolve,reject)=>{const id=++sequence;pending.set(id,{resolve,reject,progress});worker.postMessage({id,type,...args});});}
+window.loadAiModel=()=>{
+ if(modelLoadPromise)return modelLoadPromise;
+ modelLoadPromise=(async()=>{
+ stopWorker();worker=new Worker('./ai-worker.js',{type:'module'});
+ worker.onmessage=({data:m})=>{if(m.type==='progress'){for(const p of pending.values())p.progress?.(m.progress);return;}const p=pending.get(m.id);if(!p)return;pending.delete(m.id);m.ok?p.resolve(m.result):p.reject(new Error(m.error));};
+ worker.onerror=()=>stopWorker();
+ window.TransformersLib={pipeline:async(_task,_model,opts)=>{await timeout(request('init',{},p=>{opts.progress_callback?.(p);if(Number.isFinite(p.progress)){message.textContent='AIモデルを準備中… '+Math.round(p.progress)+'%';bar.style.width=(60+p.progress*.4)+'%';}}),120000);return (input,labels)=>timeout(request('infer',{input,labels}),20000);}};
+ await window.initLocalAI();
+ })().catch(e=>{stopWorker();modelLoadPromise=null;document.getElementById('btn-retry-ai').hidden=false;console.warn(e);});
+ return modelLoadPromise;
 };
-document.getElementById('btn-retry-ai').addEventListener('click', () => window.loadAiModel());
-
-const load = src => new Promise((resolve, reject) => {
-    const script = document.createElement('script');
-    script.src = src;
-    script.onload = resolve;
-    script.onerror = reject;
-    document.head.append(script);
-});
-
-try {
-    await load('https://cdnjs.cloudflare.com/ajax/libs/three.js/r128/three.min.js');
-    try {
-        await load('https://cdnjs.cloudflare.com/ajax/libs/tone/14.8.49/Tone.js');
-    } catch (error) {
-        console.warn('Audio is unavailable:', error);
-    }
-    await load('./game.js');
-    const startButton = document.getElementById('btn-start-game');
-    startButton.disabled = false;
-    startButton.textContent = '出撃する';
-    status.textContent = workerReady
-        ? 'ゲーム本体を保存済み。AIモデルも読み込み後にキャッシュされる。'
-        : 'オフライン保存未確認';
-    // 初回から自動でAIモデルを読み込み、完了を待たずにプレイできる。
-    if (document.getElementById('btn-toggle-ai').getAttribute('aria-pressed') === 'true') {
-        window.loadAiModel();
-    }
-} catch (error) {
-    console.error('Failed to start game:', error);
-    status.textContent = 'ゲームの取得に失敗。オンラインで再読み込みしてください。';
-    document.getElementById('btn-start-game').textContent = '読み込み失敗';
-}
-
-let installPrompt;
-window.addEventListener('beforeinstallprompt', event => {
-    event.preventDefault();
-    installPrompt = event;
-    document.getElementById('install').hidden = false;
-});
-document.getElementById('install').onclick = () => installPrompt?.prompt();
+document.getElementById('btn-retry-ai').onclick=()=>window.loadAiModel();
+function showTitle(){loading.classList.add('hidden');title.classList.remove('hidden');}
+skip.onclick=()=>{stopWorker();showTitle();};
+if('serviceWorker'in navigator){navigator.serviceWorker.register('./sw.js').then(()=>{status.textContent='オフライン保存を準備中';return navigator.serviceWorker.ready;}).then(()=>status.textContent='ゲーム本体を保存済み').catch(()=>status.textContent='オフライン準備失敗');}
+try{
+ message.textContent='3Dエンジンを読み込み中…';bar.style.width='15%';
+ await load('https://cdnjs.cloudflare.com/ajax/libs/three.js/r128/three.min.js');
+ message.textContent='ゲームを準備中…';bar.style.width='40%';
+ try{await load('https://cdnjs.cloudflare.com/ajax/libs/tone/14.8.49/Tone.js');}catch{}
+ await load('./game.js');
+ const start=document.getElementById('btn-start-game');start.disabled=false;start.textContent='出撃する';
+ if(document.getElementById('btn-toggle-ai').getAttribute('aria-pressed')==='true'){
+ message.textContent='AIモデルを準備中…';bar.style.width='60%';skip.hidden=false;
+ await window.loadAiModel();
+ }
+ bar.style.width='100%';showTitle();
+}catch(e){message.textContent='読み込みに失敗した。再読み込みしてください。';console.error(e);}
+let installPrompt;window.addEventListener('beforeinstallprompt',e=>{e.preventDefault();installPrompt=e;document.getElementById('install').hidden=false;});document.getElementById('install').onclick=()=>installPrompt?.prompt();

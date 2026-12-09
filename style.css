@@ -26,3 +26,5 @@
 #mission-radio{display:none;position:fixed;left:50%;bottom:8%;transform:translateX(-50%);max-width:min(75vw,520px);width:max-content;z-index:3;padding:10px 16px;background:#071321e8;border-left:3px solid #b8a2ff;color:#e7e1ff;font-size:14px;pointer-events:none}.playing #mission-radio:not([hidden]){display:block}@media(pointer:coarse){#mission-radio{bottom:30%;font-size:11px;padding:6px 10px}}
 
 #stage-list{display:grid;gap:10px;margin:20px 0}#stage-list button{text-align:left;padding:15px}#stage-list button:disabled{opacity:.45;cursor:default}#next-stage[hidden]{display:none!important}
+
+#loading-overlay{background:#030711;z-index:30}#loading-overlay main{text-align:center}#loading-bar{display:block;width:0;height:100%;background:#78e9f5;transition:width .2s}#loading-skip[hidden]{display:none!important}#loading-skip{margin-top:20px}
