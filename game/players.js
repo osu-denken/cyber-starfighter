@@ -22,3 +22,24 @@ export function resetRescue(player) {
     player.rescuePoint = null;
     player.rescueTicks = 0;
 }
+
+const clamp = (v,min,max) => Math.max(min,Math.min(max,v));
+export function advanceFlight(player,input,stage,Vector3) {
+    const x=clamp(input.x,-1,1), y=clamp(input.y,-1,1), z=clamp(input.z,-1,1);
+    player.yaw -= input.lookX * .045;
+    player.pitch = clamp(player.pitch-input.lookY*.035,-Math.PI/3,Math.PI/3);
+    const speed=player.speed*(input.boost?player.boostMultiplier:1);
+    const target=new Vector3(x*speed,y*speed*.85,z*speed);
+    target.applyAxisAngle(new Vector3(0,1,0),player.yaw);
+    player.velocity.lerp(target,input.boost?.24:.16);
+    player.position.add(player.velocity);
+    const limit=stage?110:62;
+    player.position.x=clamp(player.position.x,-limit,limit);
+    player.position.y=clamp(player.position.y,1.8,36);
+    player.position.z=clamp(player.position.z,stage?-610:-62,62);
+    if(player.ship){
+        const rotation=player.ship.rotation;
+        rotation.order='YXZ';rotation.y=player.yaw;rotation.x=player.pitch;
+        rotation.z+=((-x*.48+input.lookX*.25)-rotation.z)*.18;
+    }
+}

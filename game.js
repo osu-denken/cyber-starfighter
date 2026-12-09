@@ -1,4 +1,4 @@
-const {connectedPads,controllerSources,remotePad,sourcePad,sourceConnected,stages,rankings,addRanking,renameRanking,createResourceManager,applyDamage,updateRescue,resetRescue,createPlayerState}=window.cyberGameModules;
+const {connectedPads,controllerSources,remotePad,sourcePad,sourceConnected,stages,rankings,addRanking,renameRanking,createResourceManager,applyDamage,updateRescue,resetRescue,createPlayerState,advanceFlight}=window.cyberGameModules;
 
         /**
          * 3D Gamepad Tester & Cyber Starfighter
@@ -455,7 +455,13 @@ const {connectedPads,controllerSources,remotePad,sourcePad,sourceConnected,stage
         function updateCoopMissile(gp){if(coopMissileCooldown>0)coopMissileCooldown--;coopLockedTarget=null;const forward=new THREE.Vector3(0,0,-1).applyAxisAngle(new THREE.Vector3(1,0,0),humanPlayers[1].pitch).applyAxisAngle(new THREE.Vector3(0,1,0),humanPlayers[1].yaw);let best=.88;for(const t of targets){const delta=t.position.clone().sub(humanPlayers[1].ship.position);if(delta.lengthSq()>10000||delta.lengthSq()<.001)continue;const alignment=delta.normalize().dot(forward);if(alignment>best){best=alignment;coopLockedTarget=t;}}if(!gp.buttons[10]?.pressed||!coopLockedTarget||coopMissileCooldown>0)return;coopMissileCooldown=180;coopGuideMissile=true;const m=new THREE.Mesh(new THREE.CylinderGeometry(.14,.24,1.8,8).rotateX(Math.PI/2),new THREE.MeshBasicMaterial({color:0xffd477}));m.position.copy(humanPlayers[1].ship.position);m.userData={velocity:forward.multiplyScalar(1.3),life:150,target:coopLockedTarget,damage:4,owner:1};scene.add(m);lasers.push(m);playSound('shoot');noteActivity();}
         let coopTurbo=0;
         function reviveP1(hp){humanPlayers[0].hp=hp;humanPlayers[0].rescuePoint=null;humanPlayers[0].rescueTicks=0;humanPlayers[0].position.copy(humanPlayers[1].ship.position).add(new THREE.Vector3(4,1,2));humanPlayers[0].velocity.set(0,0,0);humanPlayers[0].ship.position.copy(humanPlayers[0].position);humanPlayers[0].ship.visible=true;humanPlayers[0].invulnerable=120;updatePlayerHPUI();}
-        function updateCoop(){if(!coop||!isGameActive||!humanPlayers[1].ship)return;const gp=sourcePad(coopPads[1]);if(!gp){humanPlayers[1].velocity.set(0,0,0);return;}const dz=v=>Math.abs(v||0)<.14?0:v;const pressed=i=>!!gp.buttons[i]?.pressed;humanPlayers[1].yaw-=dz(gp.axes[2])*.045;humanPlayers[1].pitch=THREE.MathUtils.clamp(humanPlayers[1].pitch-dz(gp.axes[3])*.035,-1.2,1.2);if(coopTurbo>0)coopTurbo--;const boost=(pressed(6)||pressed(2))&&(coopBoost>1||coopTurbo>0);coopBoost=coopTurbo>0?100:THREE.MathUtils.clamp(coopBoost+(boost?-.85:.55),0,100);const v=new THREE.Vector3(dz(gp.axes[0])+Number(pressed(15))-Number(pressed(14)),Number(pressed(5))-Number(pressed(4)),dz(gp.axes[1])+Number(pressed(13))-Number(pressed(12)));if(boost&&v.lengthSq()<.01)v.z=-1;if(v.lengthSq()>1)v.normalize();v.applyAxisAngle(new THREE.Vector3(0,1,0),humanPlayers[1].yaw).multiplyScalar(boost?.85:.42);humanPlayers[1].velocity.lerp(v,.2);humanPlayers[1].ship.position.add(humanPlayers[1].velocity);resolveRouteCollision(humanPlayers[1].ship.position,humanPlayers[1].velocity,damageCoop);if(!humanPlayers[1].ship)return;humanPlayers[1].ship.position.x=THREE.MathUtils.clamp(humanPlayers[1].ship.position.x,gameMode==='stage'?-110:-62,gameMode==='stage'?110:62);humanPlayers[1].ship.position.y=THREE.MathUtils.clamp(humanPlayers[1].ship.position.y,1.8,36);humanPlayers[1].ship.position.z=THREE.MathUtils.clamp(humanPlayers[1].ship.position.z,gameMode==='stage'?-610:-62,62);humanPlayers[1].ship.rotation.set(humanPlayers[1].pitch,humanPlayers[1].yaw,-dz(gp.axes[0])*.25,'YXZ');humanPlayers[1].ship.traverse(o=>{if(o.name==='coop-flame'){o.scale.z=boost?2.2:1;o.material.opacity=boost?1:.85;}if(o.name==='coop-shield')o.material.opacity=humanPlayers[1].invulnerable>0?.35:0;});updateCoopMissile(gp);if(humanPlayers[1].shootCooldown>0)humanPlayers[1].shootCooldown--;if((pressed(0)||pressed(1)||pressed(7))&&humanPlayers[1].shootCooldown<=0){humanPlayers[1].shootCooldown=10;fireCoopLaser(humanPlayers[1].ship.position.clone().add(new THREE.Vector3(0,0,-100).applyAxisAngle(new THREE.Vector3(1,0,0),humanPlayers[1].pitch).applyAxisAngle(new THREE.Vector3(0,1,0),humanPlayers[1].yaw)));}if(v.lengthSq()>.01||pressed(0)||pressed(7))noteActivity();if(guideEnabled||coopGuideStep>0&&coopGuideStep<7){const now=performance.now(),done=[Math.hypot(dz(gp.axes[0]),dz(gp.axes[1]))>.2,Math.abs(dz(gp.axes[2]))+Math.abs(dz(gp.axes[3]))>.2,pressed(4)||pressed(5),boost,pressed(0)||pressed(1)||pressed(7),coopGuideMissile,coopGuidePicked][coopGuideStep];if(coopGuideStep<7&&((done&&now-coopGuideSince>800)||now-coopGuideSince>10000)){coopGuideStep++;coopGuideSince=now;}}}
+        function updateCoop(){if(!coop||!isGameActive||!humanPlayers[1].ship)return;const gp=sourcePad(coopPads[1]);if(!gp){humanPlayers[1].velocity.set(0,0,0);return;}const dz=v=>Math.abs(v||0)<.14?0:v;const pressed=i=>!!gp.buttons[i]?.pressed;if(coopTurbo>0)coopTurbo--;const boost=(pressed(6)||pressed(2))&&(coopBoost>1||coopTurbo>0);coopBoost=coopTurbo>0?100:THREE.MathUtils.clamp(coopBoost+(boost?-.85:.55),0,100);
+const p=humanPlayers[1],v=new THREE.Vector3(dz(gp.axes[0])+Number(pressed(15))-Number(pressed(14)),Number(pressed(5))-Number(pressed(4)),dz(gp.axes[1])+Number(pressed(13))-Number(pressed(12)));
+if(boost&&v.lengthSq()<.01)v.z=-1;
+p.position.copy(p.ship.position);
+advanceFlight(p,{x:v.x,y:v.y,z:v.z,lookX:dz(gp.axes[2]),lookY:dz(gp.axes[3]),boost},gameMode==='stage',THREE.Vector3);
+resolveRouteCollision(p.position,p.velocity,damageCoop);if(!p.ship)return;p.ship.position.copy(p.position);
+humanPlayers[1].ship.traverse(o=>{if(o.name==='coop-flame'){o.scale.z=boost?2.2:1;o.material.opacity=boost?1:.85;}if(o.name==='coop-shield')o.material.opacity=humanPlayers[1].invulnerable>0?.35:0;});updateCoopMissile(gp);if(humanPlayers[1].shootCooldown>0)humanPlayers[1].shootCooldown--;if((pressed(0)||pressed(1)||pressed(7))&&humanPlayers[1].shootCooldown<=0){humanPlayers[1].shootCooldown=10;fireCoopLaser(humanPlayers[1].ship.position.clone().add(new THREE.Vector3(0,0,-100).applyAxisAngle(new THREE.Vector3(1,0,0),humanPlayers[1].pitch).applyAxisAngle(new THREE.Vector3(0,1,0),humanPlayers[1].yaw)));}if(v.lengthSq()>.01||pressed(0)||pressed(7))noteActivity();if(guideEnabled||coopGuideStep>0&&coopGuideStep<7){const now=performance.now(),done=[Math.hypot(dz(gp.axes[0]),dz(gp.axes[1]))>.2,Math.abs(dz(gp.axes[2]))+Math.abs(dz(gp.axes[3]))>.2,pressed(4)||pressed(5),boost,pressed(0)||pressed(1)||pressed(7),coopGuideMissile,coopGuidePicked][coopGuideStep];if(coopGuideStep<7&&((done&&now-coopGuideSince>800)||now-coopGuideSince>10000)){coopGuideStep++;coopGuideSince=now;}}}
 
         function initThree() {
             const container = document.getElementById('canvas-container');
@@ -1560,45 +1566,9 @@ const {connectedPads,controllerSources,remotePad,sourcePad,sourceConnected,stage
             }
             updateBoostUI();
 
-            // 入力値のクランプ
-            moveX = Math.max(-1, Math.min(1, moveX));
-            moveZ = Math.max(-1, Math.min(1, moveZ));
-            moveY = Math.max(-1, Math.min(1, moveY));
-
-            // 姿勢（Yaw / Pitch）の更新
-            humanPlayers[0].yaw -= lookX * 0.045;
-            humanPlayers[0].pitch -= lookY * 0.035;
-            humanPlayers[0].pitch = Math.max(-Math.PI / 3, Math.min(Math.PI / 3, humanPlayers[0].pitch));
-
-            // 移動ベクトルの計算（機体の向き基準）
-            const currentSpeed = humanPlayers[0].speed * (activeBoost ? humanPlayers[0].boostMultiplier : 1.0);
-            const forward = new THREE.Vector3(0, 0, 1).applyAxisAngle(new THREE.Vector3(0, 1, 0), humanPlayers[0].yaw);
-            const right = new THREE.Vector3(1, 0, 0).applyAxisAngle(new THREE.Vector3(0, 1, 0), humanPlayers[0].yaw);
-
-            const targetVel = new THREE.Vector3();
-            targetVel.addScaledVector(forward, moveZ * currentSpeed);
-            targetVel.addScaledVector(right, moveX * currentSpeed);
-            targetVel.y = moveY * currentSpeed * 0.85;
-
-            humanPlayers[0].velocity.lerp(targetVel, activeBoost ? 0.24 : 0.16);
-            humanPlayers[0].position.add(humanPlayers[0].velocity);
-
-            // フィールド境界制限
-            const stageBounds=gameMode==='stage';
-            const limit=stageBounds?110:62;
-            humanPlayers[0].position.x = Math.max(-limit, Math.min(limit, humanPlayers[0].position.x));
-            humanPlayers[0].position.z = Math.max(stageBounds?-610:-62, Math.min(62, humanPlayers[0].position.z));
-            humanPlayers[0].position.y = Math.max(1.8, Math.min(36, humanPlayers[0].position.y));
-
+            advanceFlight(humanPlayers[0],{x:moveX,y:moveY,z:moveZ,lookX,lookY,boost:activeBoost},gameMode==='stage',THREE.Vector3);
             resolveRouteCollision();
-            // 3Dモデルの反映
             humanPlayers[0].ship.position.copy(humanPlayers[0].position);
-            humanPlayers[0].ship.rotation.order = 'YXZ';
-            humanPlayers[0].ship.rotation.y = humanPlayers[0].yaw;
-            humanPlayers[0].ship.rotation.x = humanPlayers[0].pitch;
-            // 左右移動・旋回時のバンク角（戦闘機らしいロール傾き）演出
-            const targetRoll = (-moveX * 0.48) + (lookX * 0.25);
-            humanPlayers[0].ship.rotation.z = THREE.MathUtils.lerp(humanPlayers[0].ship.rotation.z, targetRoll, 0.18);
 
             // ブースト時のアフターバーナー炎＆スラスターエフェクト
             const flameScaleZ = activeBoost ? (2.1 + Math.random() * 0.7) : (0.8 + Math.random() * 0.25);
