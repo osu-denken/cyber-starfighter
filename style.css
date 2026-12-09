@@ -24,3 +24,5 @@
 #route-objective{display:none;position:fixed;top:88px;left:50%;transform:translateX(-50%);z-index:3;background:#071321bb;padding:7px 12px;border-left:2px solid #78e9f5;font-size:12px;white-space:nowrap;pointer-events:none}.playing #route-objective:not([hidden]){display:block}#route-distance{display:inline;font-size:12px;color:#78e9f5;margin-left:8px}#time-hud[hidden]{display:none}#boss-hud{margin-top:24px}@media(pointer:coarse){#route-objective{top:72px;font-size:10px}}
 
 #mission-radio{display:none;position:fixed;left:50%;bottom:8%;transform:translateX(-50%);max-width:min(75vw,520px);width:max-content;z-index:3;padding:10px 16px;background:#071321e8;border-left:3px solid #b8a2ff;color:#e7e1ff;font-size:14px;pointer-events:none}.playing #mission-radio:not([hidden]){display:block}@media(pointer:coarse){#mission-radio{bottom:30%;font-size:11px;padding:6px 10px}}
+
+#stage-list{display:grid;gap:10px;margin:20px 0}#stage-list button{text-align:left;padding:15px}#stage-list button:disabled{opacity:.45;cursor:default}#next-stage[hidden]{display:none!important}

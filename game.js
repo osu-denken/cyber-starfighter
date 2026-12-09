@@ -29,8 +29,29 @@
         const WAVE_COUNT = 5;
         let wave = 1, waveDelay = 0;
         let gameMode='stage', routeIndex=0, routeFighting=false, routeWorld=null, routeGate=null;
-        const routePoints=[new THREE.Vector3(0,12,-100),new THREE.Vector3(42,22,-235),new THREE.Vector3(-35,12,-380),new THREE.Vector3(0,20,-540)];
-        const routeNames=['外縁宙域','小惑星帯','敵防衛線','敵旗艦'];
+        const stages=[
+            {name:'外縁宙域',points:[[0,12,-100],[42,22,-235],[-35,12,-380],[0,20,-540]],areas:['外縁宙域','小惑星帯','敵防衛線','敵旗艦'],color:0x70eaff},
+            {name:'赤色防衛圏',points:[[-48,24,-90],[-65,10,-220],[55,28,-365],[25,12,-540]],areas:['前哨基地','岩石回廊','要塞防衛線','敵旗艦'],color:0xffa36b},
+            {name:'深宇宙要塞',points:[[55,28,-110],[-55,8,-250],[60,24,-410],[-20,25,-550]],areas:['深宇宙入口','残骸地帯','要塞中枢','敵旗艦'],color:0xc0a0ff}
+        ];
+        let stageIndex=0;
+        let routePoints=stages[0].points.map(p=>new THREE.Vector3(...p));
+        let routeNames=stages[0].areas;
+        function selectStage(index){
+            stageIndex=index;routePoints=stages[index].points.map(p=>new THREE.Vector3(...p));routeNames=stages[index].areas;
+            gameMode='stage';document.getElementById('stage-overlay').classList.add('hidden');startNewGame();
+        }
+        function openStageSelect(){
+            const unlocked=Math.max(0,Math.min(stages.length-1,Number(localStorage.getItem('cyber-unlocked-stage'))||0));
+            const list=document.getElementById('stage-list');list.replaceChildren();
+            stages.forEach((stage,i)=>{
+                const b=document.createElement('button');b.type='button';b.disabled=i>unlocked;
+                const cleared=localStorage.getItem('cyber-cleared-'+i)==='true';
+                b.textContent=String(i+1).padStart(2,'0')+'　'+stage.name+(cleared?'　CLEAR':i>unlocked?'　未解放':'');
+                b.onclick=()=>selectStage(i);list.append(b);
+            });
+            document.getElementById('start-overlay').classList.add('hidden');document.getElementById('stage-overlay').classList.remove('hidden');
+        }
         let radioUntil=0;
         function radio(message){
             const el=document.getElementById('mission-radio');
@@ -83,7 +104,7 @@
             const line=new THREE.Line(new THREE.BufferGeometry().setFromPoints(path),new THREE.LineDashedMaterial({color:0x4fcbe7,dashSize:3,gapSize:6,transparent:true,opacity:.35}));line.computeLineDistances();routeWorld.add(line);
             for(let i=0;i<routePoints.length;i++){
                 const p=routePoints[i];
-                const gate=new THREE.Mesh(new THREE.TorusGeometry(11,.25,8,48),new THREE.MeshBasicMaterial({color:0x70eaff,transparent:true,opacity:.2}));
+                const gate=new THREE.Mesh(new THREE.TorusGeometry(11,.25,8,48),new THREE.MeshBasicMaterial({color:stages[stageIndex].color,transparent:true,opacity:.2}));
                 gate.position.copy(p);routeWorld.add(gate);gate.userData.routeIndex=i;
                 if(i!==1)addStructure(p,i);
                 for(let j=0;j<(i===1?30:5);j++){
@@ -92,7 +113,7 @@
                     rock.position.copy(p).add(new THREE.Vector3(Math.cos(angle)*(24+j%3*10),Math.sin(angle)*25,(j-(i===1?15:2))*7));rock.rotation.set(j,i,j*.7);rock.userData.collisionRadius=3+(j%4)*2;routeWorld.add(rock);
                 }
             }
-            const station=new THREE.Mesh(new THREE.TorusGeometry(24,2,8,48),new THREE.MeshPhongMaterial({color:0x3b536c,emissive:0x17394c}));station.position.set(0,20,-570);routeWorld.add(station);
+            const station=new THREE.Mesh(new THREE.TorusGeometry(24,2,8,48),new THREE.MeshPhongMaterial({color:0x3b536c,emissive:0x17394c}));station.position.copy(routePoints[3]).add(new THREE.Vector3(0,0,-30));routeWorld.add(station);
         }
         function updateRouteHUD(){
             const el=document.getElementById('route-objective');
@@ -106,17 +127,17 @@
         }
         function beginMission(){
             if(gameMode==='challenge'){deployWave();return;}
-            routeIndex=0;routeFighting=false;buildRouteWorld();updateWaveHUD();radio('進行ルートを表示した。青いゲートへ向かおう。');
+            routeIndex=0;routeFighting=false;buildRouteWorld();updateWaveHUD();radio(stages[stageIndex].name+'へ出撃。ゲートを目印に進もう。');
         }
         function updateRoute(){
             if(routeFighting){
                 if(targets.length)return;
-                if(routeIndex===routePoints.length-1){endGame('MISSION COMPLETE');return;}
+                if(routeIndex===routePoints.length-1){localStorage.setItem('cyber-cleared-'+stageIndex,'true');localStorage.setItem('cyber-unlocked-stage',String(Math.max(Number(localStorage.getItem('cyber-unlocked-stage'))||0,Math.min(stageIndex+1,stages.length-1))));endGame('MISSION COMPLETE');return;}
                 routeIndex++;routeFighting=false;playerHP=Math.min(MAX_PLAYER_HP,playerHP+20);updatePlayerHPUI();radio(['','小惑星帯に入る。岩にぶつからないように。','敵の防衛施設が見えてきた。警戒して進もう。','敵旗艦を捕捉した。最後の戦闘だ。'][routeIndex]);
             }else if(playerDrone.position.distanceTo(routePoints[routeIndex])<12){
                 routeFighting=true;wave=routeIndex+1;
                 const p=routePoints[routeIndex];
-                for(let i=0;i<3+routeIndex;i++){
+                for(let i=0;i<3+routeIndex+stageIndex;i++){
                     spawnTarget(routeIndex===3&&i===0);
                     targets[targets.length-1].position.copy(p).add(new THREE.Vector3(Math.cos(i*2.4)*22,Math.sin(i*2.4)*6,-25-Math.sin(i*2.4)*12));
                 }
@@ -1274,7 +1295,8 @@
             isGameActive = false;
             isGameOver = true;
             document.body.classList.remove('playing');
-            const bestKey=gameMode==='stage'?'cyber-stage-best':'cyber-best';
+            const bestKey=gameMode==='stage'?'cyber-stage-best-'+stageIndex:'cyber-best';
+            document.getElementById('next-stage').hidden=!(gameMode==='stage'&&reasonTitle==='MISSION COMPLETE'&&stageIndex<stages.length-1);
             const best = Math.max(score, Number(localStorage.getItem(bestKey) || 0));
             localStorage.setItem(bestKey, best);
             document.getElementById('best').textContent = best;
@@ -1898,7 +1920,9 @@
             updateAiToggleButton();
             if (isAiEnabled && !aiClassifier && !isAiLoading) window.loadAiModel?.();
         });
-        document.getElementById('btn-start-game').addEventListener('click',()=>{gameMode='stage';startNewGame();});
+        document.getElementById('btn-start-game').addEventListener('click',openStageSelect);
+        document.getElementById('stage-back').onclick=()=>{document.getElementById('stage-overlay').classList.add('hidden');document.getElementById('start-overlay').classList.remove('hidden');};
+        document.getElementById('next-stage').onclick=()=>{if(stageIndex<stages.length-1)selectStage(stageIndex+1);};
         document.getElementById('btn-challenge').addEventListener('click',()=>{gameMode='challenge';startNewGame();});
         document.getElementById('btn-play-again').addEventListener('click', startNewGame);
         document.getElementById('btn-reset-pos').addEventListener('click', togglePause);
