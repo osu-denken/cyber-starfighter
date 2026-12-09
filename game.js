@@ -474,7 +474,7 @@
  drawSharedRadar(radarCtx,playerDrone.position,playerState.yaw,coopShip,'#78e9f5');drawSharedRadar(document.getElementById('coop-radar').getContext('2d'),coopShip?.position,coopYaw,playerDrone,'#55ddba');
  }
  let splitHudAt=0;
- function renderViews(){if(!coop){renderer.setScissorTest(false);renderer.setViewport(0,0,innerWidth,innerHeight);renderer.render(scene,camera);return;}if(!coopCamera)coopCamera=new THREE.PerspectiveCamera(65,1,.1,1000);const w=Math.floor(innerWidth/2),h=innerHeight;camera.aspect=w/h;camera.updateProjectionMatrix();coopCamera.aspect=(innerWidth-w)/h;coopCamera.updateProjectionMatrix();const pos=coopShip?.position||playerDrone.position;if(!coopShip){coopYaw=playerState.yaw;coopPitch=playerState.pitch||0;}const offset=new THREE.Vector3(0,2,9).applyAxisAngle(new THREE.Vector3(1,0,0),coopPitch*.6).applyAxisAngle(new THREE.Vector3(0,1,0),coopYaw);coopCamera.position.copy(pos).add(offset);coopCamera.lookAt(pos.clone().add(new THREE.Vector3(0,0,-16).applyAxisAngle(new THREE.Vector3(1,0,0),coopPitch).applyAxisAngle(new THREE.Vector3(0,1,0),coopYaw)));renderer.setScissorTest(true);renderer.setViewport(0,0,w,h);renderer.setScissor(0,0,w,h);starField.position.copy(camera.position);renderer.render(scene,camera);renderer.setViewport(w,0,innerWidth-w,h);renderer.setScissor(w,0,innerWidth-w,h);starField.position.copy(coopCamera.position);renderer.render(scene,coopCamera);renderer.setScissorTest(false);if(performance.now()-splitHudAt>50){splitHudAt=performance.now();updateSplitHUD();}}
+ function renderViews(){if(!coop){renderer.setScissorTest(false);renderer.setViewport(0,0,innerWidth,innerHeight);renderer.render(scene,camera);return;}if(!coopCamera)coopCamera=new THREE.PerspectiveCamera(65,1,.1,1000);const w=Math.floor(innerWidth/2),h=innerHeight;if(camera.aspect!==w/h){camera.aspect=w/h;camera.updateProjectionMatrix();}if(coopCamera.aspect!==(innerWidth-w)/h){coopCamera.aspect=(innerWidth-w)/h;coopCamera.updateProjectionMatrix();}const pos=coopShip?.position||playerDrone.position;if(!coopShip){coopYaw=playerState.yaw;coopPitch=playerState.pitch||0;}const offset=new THREE.Vector3(0,2,9).applyAxisAngle(new THREE.Vector3(1,0,0),coopPitch*.6).applyAxisAngle(new THREE.Vector3(0,1,0),coopYaw);coopCamera.position.copy(pos).add(offset);coopCamera.lookAt(pos.clone().add(new THREE.Vector3(0,0,-16).applyAxisAngle(new THREE.Vector3(1,0,0),coopPitch).applyAxisAngle(new THREE.Vector3(0,1,0),coopYaw)));renderer.setScissorTest(true);renderer.setViewport(0,0,w,h);renderer.setScissor(0,0,w,h);starField.position.copy(camera.position);renderer.render(scene,camera);renderer.setViewport(w,0,innerWidth-w,h);renderer.setScissor(w,0,innerWidth-w,h);starField.position.copy(coopCamera.position);renderer.render(scene,coopCamera);renderer.setScissorTest(false);if(performance.now()-splitHudAt>50){splitHudAt=performance.now();updateSplitHUD();}}
         function updateCoopMissile(gp){if(coopMissileCooldown>0)coopMissileCooldown--;coopLockedTarget=null;const forward=new THREE.Vector3(0,0,-1).applyAxisAngle(new THREE.Vector3(1,0,0),coopPitch).applyAxisAngle(new THREE.Vector3(0,1,0),coopYaw);let best=.88;for(const t of targets){const delta=t.position.clone().sub(coopShip.position);if(delta.lengthSq()>10000||delta.lengthSq()<.001)continue;const alignment=delta.normalize().dot(forward);if(alignment>best){best=alignment;coopLockedTarget=t;}}if(!gp.buttons[10]?.pressed||!coopLockedTarget||coopMissileCooldown>0)return;coopMissileCooldown=180;coopGuideMissile=true;const m=new THREE.Mesh(new THREE.CylinderGeometry(.14,.24,1.8,8).rotateX(Math.PI/2),new THREE.MeshBasicMaterial({color:0xffd477}));m.position.copy(coopShip.position);m.userData={velocity:forward.multiplyScalar(1.3),life:150,target:coopLockedTarget,damage:4,owner:1};scene.add(m);lasers.push(m);playSound('shoot');noteActivity();}
         let coopTurbo=0;
         function reviveP1(hp){playerHP=hp;p1RescuePoint=null;p1RescueTicks=0;playerState.position.copy(coopShip.position).add(new THREE.Vector3(4,1,2));playerState.velocity.set(0,0,0);playerDrone.position.copy(playerState.position);playerDrone.visible=true;invulnerableTimer=120;updatePlayerHPUI();}
@@ -1329,6 +1329,7 @@
         for(const event of ['keydown','pointerdown','touchstart'])window.addEventListener(event,e=>{if(demoMode){e.preventDefault();e.stopImmediatePropagation();stopDemo();}},{capture:true,passive:false});
         for(const event of ['keydown','pointerdown','pointermove','touchstart'])window.addEventListener(event,noteActivity,{passive:true});
         function returnToTitle(){
+            for(const list of [targets,lasers,enemyBullets,dropItems,particles]){for(const object of list)retireObject(object);list.length=0;}clearRouteWorld();releaseRetired();
             finishTraining();setCoop(false);demoMode=false;document.getElementById('demo-banner').hidden=true;paused=false;isGameActive=false;isGameOver=false;radioSequence++;radioGeneration=null;clearInput();
             document.body.classList.remove('playing');
             for(const id of ['pause-overlay','gameover-overlay','stage-overlay','ranking-overlay'])document.getElementById(id).classList.add('hidden');
@@ -1745,10 +1746,11 @@
 
         // --- メインアニメーションループ ---
         let lastHudUpdate=0,pausePadHeld=false;
+        let menuUpdateAt=0;
         function animate(now) {
             requestAnimationFrame(animate);
             const step=1000/60;
-            if(!document.hidden){updatePartyMenu();updateMenuPad(now);}
+            if(!document.hidden){if(now-menuUpdateAt>=200){menuUpdateAt=now;updatePartyMenu();}updateMenuPad(now);}
             if(!document.hidden&&demoMode&&now-demoStarted>45000){returnToTitle();return;}
             if(!document.hidden&&!demoMode&&demoToggle.checked&&!document.getElementById('start-overlay').classList.contains('hidden')&&now-lastActivity>20000){startDemo();return;}
             if(exhibitionToggle.checked&&!document.hidden&&((isGameActive||paused)&&now-lastActivity>60000||isGameOver&&now-lastActivity>20000))returnToTitle();
@@ -1758,7 +1760,7 @@
             if(now-lastFrameTime<step-.5)return;
             const steps=Math.min(5,Math.max(1,Math.floor((now-lastFrameTime+.5)/step)));
             lastFrameTime=Math.max(lastFrameTime+steps*step,now-step);
-            for(let i=0;i<steps;i++)simulate(now);
+            if(isGameActive){for(let i=0;i<steps&&isGameActive&&!paused;i++)simulate(now);}else if(now-menuUpdateAt>50)return;
             releaseRetired();renderViews();
         }
         let reactionAt=0,reactionHP=100,reactionKills=0,reactionBoost=100,reactionIdle=false,reactionCritical=false;
