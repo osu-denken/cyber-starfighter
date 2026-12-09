@@ -25,8 +25,8 @@
         let activeGamepadIndex = null;
         let score = 0;
         let killsCount = 0;
-        const GAME_DURATION = 180.0;
-        const WAVE_COUNT = 5;
+        const GAME_DURATION = 300.0;
+        const WAVE_COUNT = 10;
         let wave = 1, waveDelay = 0;
         let gameMode='stage', routeIndex=0, routeFighting=false, routeWorld=null, routeGate=null;
         const stages=[
@@ -172,7 +172,7 @@
             document.getElementById('enemy-count').textContent = targets.length;
         }
         function deployWave() {
-            for (let i = 0; i < 3 + wave; i++) spawnTarget(wave === WAVE_COUNT && i === 0);
+            for (let i = 0; i < Math.min(10,3 + wave); i++) spawnTarget(wave === WAVE_COUNT && i === 0);
             updateWaveHUD();
             showToast(wave === WAVE_COUNT ? 'FINAL WAVE — DREADNOUGHT' : `WAVE ${wave} — ENGAGE`);
         }
@@ -1404,6 +1404,27 @@
         }
 
         // --- Gamepad API 入力ポーリング & HUD更新 ---
+        let menuPadPrevious={},menuPadOverlay=null,menuPadIndex=0,menuPadRepeat=0;
+        function updateMenuPad(now){
+            const gp=Array.from(navigator.getGamepads?.()||[]).find(Boolean);
+            if(!gp){menuPadPrevious={};menuPadOverlay=null;document.querySelectorAll('.pad-selected').forEach(e=>e.classList.remove('pad-selected'));return;}
+            const input={up:!!gp.buttons[12]?.pressed||gp.axes[1]<-.55,down:!!gp.buttons[13]?.pressed||gp.axes[1]>.55,left:!!gp.buttons[14]?.pressed||gp.axes[0]<-.55,right:!!gp.buttons[15]?.pressed||gp.axes[0]>.55,ok:!!gp.buttons[0]?.pressed,back:!!gp.buttons[1]?.pressed};
+            const edge=k=>input[k]&&!menuPadPrevious[k];const overlay=Array.from(document.querySelectorAll('.overlay:not(.hidden)')).find(e=>e.id!=='loading-overlay');
+            if(overlay&&(!isGameActive||paused)&&!demoMode){
+                const buttons=Array.from(overlay.querySelectorAll('button:not(:disabled),input[type=checkbox],select')).filter(e=>e.getClientRects().length&&!e.hidden);
+                if(overlay!==menuPadOverlay){menuPadOverlay=overlay;menuPadIndex=0;menuPadRepeat=now+180;}
+                if(buttons.length){
+                    if(now>=menuPadRepeat){if(edge('up')||edge('left'))menuPadIndex=(menuPadIndex+buttons.length-1)%buttons.length;else if(edge('down')||edge('right'))menuPadIndex=(menuPadIndex+1)%buttons.length;}
+                    menuPadIndex=Math.min(menuPadIndex,buttons.length-1);
+                    document.querySelectorAll('.pad-selected').forEach(e=>e.classList.remove('pad-selected'));
+                    const selected=buttons[menuPadIndex];selected.classList.add('pad-selected');
+                    if(edge('up')||edge('down')||edge('left')||edge('right')){selected.scrollIntoView({block:'nearest'});noteActivity();}
+                    if(now>=menuPadRepeat&&edge('ok')){if(selected.tagName==='SELECT'){selected.selectedIndex=(selected.selectedIndex+1)%selected.options.length;selected.dispatchEvent(new Event('change'));}else selected.click();noteActivity();}
+                    if(now>=menuPadRepeat&&edge('back')){const back={ 'stage-overlay':'stage-back','ranking-overlay':'ranking-back','settings-overlay':'close-settings','pause-overlay':'resume','gameover-overlay':'result-home'}[overlay.id];if(back)document.getElementById(back)?.click();noteActivity();}
+                }
+            }else{menuPadOverlay=null;document.querySelectorAll('.pad-selected').forEach(e=>e.classList.remove('pad-selected'));}
+            menuPadPrevious=input;
+        }
         function updateGamepad() {
             const gamepads = navigator.getGamepads ? navigator.getGamepads() : [];
             let gp = null;
@@ -1437,10 +1458,6 @@
 
                 const pausePressed=!!gp.buttons[9]?.pressed;if(pausePressed&&!pausePadHeld&&isGameActive&&!demoMode){pausePadHeld=true;togglePause();return;}pausePadHeld=pausePressed;
                 const pressed = gp.buttons.some(b => b.pressed);
-                if (pressed && !padPressed && !isGameActive && !paused && document.getElementById('loading-overlay').classList.contains('hidden') && (performance.now()-gameOverTimestamp>1000)) {
-                    if(!document.getElementById('start-overlay').classList.contains('hidden'))selectStage(0);
-                    else if(!document.getElementById('gameover-overlay').classList.contains('hidden'))startNewGame();
-                }
                 if(demoMode&&(pressed||Math.abs(ax0)+Math.abs(ax1)+Math.abs(ax2)+Math.abs(ax3)>.3)){stopDemo();padPressed=pressed;return;}
                 padPressed = pressed;
                 // 移動・カメラ操作マッピング
@@ -1691,6 +1708,7 @@
         function animate(now) {
             requestAnimationFrame(animate);
             const step=1000/60;
+            if(!document.hidden)updateMenuPad(now);
             if(!document.hidden&&demoMode&&now-demoStarted>45000){returnToTitle();return;}
             if(!document.hidden&&!demoMode&&demoToggle.checked&&!document.getElementById('start-overlay').classList.contains('hidden')&&now-lastActivity>20000){startDemo();return;}
             if(exhibitionToggle.checked&&!document.hidden&&((isGameActive||paused)&&now-lastActivity>60000||isGameOver&&now-lastActivity>20000))returnToTitle();
