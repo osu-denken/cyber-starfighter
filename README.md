@@ -84,3 +84,5 @@ AI僚機はHP100、敵弾15ダメージ、撃墜後は次エリア・ウェー�
 スマホ接続は両端のQRスキャンでSDPを交換可能。カメラ権限とHTTPSが必要。QRライブラリは初回オンライン取得後にキャッシュする。カメラなしの場合は手動接続を使用。
 
 Liquid Glass: vendored MIT library https://github.com/kwlck/liquid-glass-web. Applied to visible menus only; combat HUD retains CSS fallback. License in vendor/liquid-glass/LICENSE.
+
+PeerJS簡単接続（オンライン）：PCで簡単接続を選択し、スマホでPeer ID入りURLのQRを読み取る。PeerJS Cloudへの双方のアクセスが必要。従来の直接接続はオフライン用に残す。
