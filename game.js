@@ -1,4 +1,4 @@
-const {connectedPads,controllerSources,remotePad,sourcePad,sourceConnected,stages,rankings,addRanking,renameRanking,createResourceManager,applyDamage,updateRescue,resetRescue,createPlayerState,advanceFlight,updatePlayerBoost}=window.cyberGameModules;
+const {connectedPads,controllerSources,remotePad,sourcePad,sourceConnected,stages,rankings,addRanking,renameRanking,createResourceManager,applyDamage,updateRescue,resetRescue,createPlayerState,advanceFlight,updatePlayerBoost,readFlightInput,mergeLocalInput}=window.cyberGameModules;
 
         /**
          * 3D Gamepad Tester & Cyber Starfighter
@@ -455,13 +455,14 @@ const {connectedPads,controllerSources,remotePad,sourcePad,sourceConnected,stage
         function updateCoopMissile(gp){if(coopMissileCooldown>0)coopMissileCooldown--;coopLockedTarget=null;const forward=new THREE.Vector3(0,0,-1).applyAxisAngle(new THREE.Vector3(1,0,0),humanPlayers[1].pitch).applyAxisAngle(new THREE.Vector3(0,1,0),humanPlayers[1].yaw);let best=.88;for(const t of targets){const delta=t.position.clone().sub(humanPlayers[1].ship.position);if(delta.lengthSq()>10000||delta.lengthSq()<.001)continue;const alignment=delta.normalize().dot(forward);if(alignment>best){best=alignment;coopLockedTarget=t;}}if(!gp.buttons[10]?.pressed||!coopLockedTarget||coopMissileCooldown>0)return;coopMissileCooldown=180;coopGuideMissile=true;const m=new THREE.Mesh(new THREE.CylinderGeometry(.14,.24,1.8,8).rotateX(Math.PI/2),new THREE.MeshBasicMaterial({color:0xffd477}));m.position.copy(humanPlayers[1].ship.position);m.userData={velocity:forward.multiplyScalar(1.3),life:150,target:coopLockedTarget,damage:4,owner:1};scene.add(m);lasers.push(m);playSound('shoot');noteActivity();}
         
         function reviveP1(hp){humanPlayers[0].hp=hp;humanPlayers[0].rescuePoint=null;humanPlayers[0].rescueTicks=0;humanPlayers[0].position.copy(humanPlayers[1].ship.position).add(new THREE.Vector3(4,1,2));humanPlayers[0].velocity.set(0,0,0);humanPlayers[0].ship.position.copy(humanPlayers[0].position);humanPlayers[0].ship.visible=true;humanPlayers[0].invulnerable=120;updatePlayerHPUI();}
-        function updateCoop(){if(!coop||!isGameActive||!humanPlayers[1].ship)return;const gp=sourcePad(coopPads[1]);if(!gp){humanPlayers[1].velocity.set(0,0,0);return;}const dz=v=>Math.abs(v||0)<.14?0:v;const pressed=i=>!!gp.buttons[i]?.pressed;const boost=updatePlayerBoost(humanPlayers[1],pressed(6)||pressed(2),MAX_BOOST).active;
-const p=humanPlayers[1],v=new THREE.Vector3(dz(gp.axes[0])+Number(pressed(15))-Number(pressed(14)),Number(pressed(5))-Number(pressed(4)),dz(gp.axes[1])+Number(pressed(13))-Number(pressed(12)));
-if(boost&&v.lengthSq()<.01)v.z=-1;
+        function updateCoop(){if(!coop||!isGameActive||!humanPlayers[1].ship)return;const gp=sourcePad(coopPads[1]);if(!gp){humanPlayers[1].velocity.set(0,0,0);return;}const input=readFlightInput(gp),p=humanPlayers[1];
+const boost=updatePlayerBoost(p,input.boost,MAX_BOOST).active;
+const v=new THREE.Vector3(input.x,input.y,input.z);
+if(boost&&Math.abs(v.x)<=.05&&Math.abs(v.y)<=.05&&Math.abs(v.z)<=.05)v.z=-1;
 p.position.copy(p.ship.position);
-advanceFlight(p,{x:v.x,y:v.y,z:v.z,lookX:dz(gp.axes[2]),lookY:dz(gp.axes[3]),boost},gameMode==='stage',THREE.Vector3);
+advanceFlight(p,{x:v.x,y:v.y,z:v.z,lookX:input.lookX,lookY:input.lookY,boost},gameMode==='stage',THREE.Vector3);
 resolveRouteCollision(p.position,p.velocity,damageCoop);if(!p.ship)return;p.ship.position.copy(p.position);
-humanPlayers[1].ship.traverse(o=>{if(o.name==='coop-flame'){o.scale.z=boost?2.2:1;o.material.opacity=boost?1:.85;}if(o.name==='coop-shield')o.material.opacity=humanPlayers[1].invulnerable>0?.35:0;});updateCoopMissile(gp);if(humanPlayers[1].shootCooldown>0)humanPlayers[1].shootCooldown--;if((pressed(0)||pressed(1)||pressed(7))&&humanPlayers[1].shootCooldown<=0){humanPlayers[1].shootCooldown=10;fireCoopLaser(humanPlayers[1].ship.position.clone().add(new THREE.Vector3(0,0,-100).applyAxisAngle(new THREE.Vector3(1,0,0),humanPlayers[1].pitch).applyAxisAngle(new THREE.Vector3(0,1,0),humanPlayers[1].yaw)));}if(v.lengthSq()>.01||pressed(0)||pressed(7))noteActivity();if(guideEnabled||coopGuideStep>0&&coopGuideStep<7){const now=performance.now(),done=[Math.hypot(dz(gp.axes[0]),dz(gp.axes[1]))>.2,Math.abs(dz(gp.axes[2]))+Math.abs(dz(gp.axes[3]))>.2,pressed(4)||pressed(5),boost,pressed(0)||pressed(1)||pressed(7),coopGuideMissile,coopGuidePicked][coopGuideStep];if(coopGuideStep<7&&((done&&now-coopGuideSince>800)||now-coopGuideSince>10000)){coopGuideStep++;coopGuideSince=now;}}}
+humanPlayers[1].ship.traverse(o=>{if(o.name==='coop-flame'){o.scale.z=boost?2.2:1;o.material.opacity=boost?1:.85;}if(o.name==='coop-shield')o.material.opacity=humanPlayers[1].invulnerable>0?.35:0;});updateCoopMissile(gp);if(humanPlayers[1].shootCooldown>0)humanPlayers[1].shootCooldown--;if(input.fire&&humanPlayers[1].shootCooldown<=0){humanPlayers[1].shootCooldown=10;fireCoopLaser(humanPlayers[1].ship.position.clone().add(new THREE.Vector3(0,0,-100).applyAxisAngle(new THREE.Vector3(1,0,0),humanPlayers[1].pitch).applyAxisAngle(new THREE.Vector3(0,1,0),humanPlayers[1].yaw)));}if(v.lengthSq()>.01||input.fire)noteActivity();if(guideEnabled||coopGuideStep>0&&coopGuideStep<7){const now=performance.now(),done=[Math.hypot(input.x,input.z)>.2,Math.abs(input.lookX)+Math.abs(input.lookY)>.2,Math.abs(input.y)>.1,boost,input.fire,coopGuideMissile,coopGuidePicked][coopGuideStep];if(coopGuideStep<7&&((done&&now-coopGuideSince>800)||now-coopGuideSince>10000)){coopGuideStep++;coopGuideSince=now;}}}
 
         function initThree() {
             const container = document.getElementById('canvas-container');
@@ -1466,71 +1467,16 @@ humanPlayers[1].ship.traverse(o=>{if(o.name==='coop-flame'){o.scale.z=boost?2.2:
             }
 
             if(coop)gp=sourcePad(coopPads[0]);else if(!gp){const source=controllerSources().find(s=>s.type==='remote');if(source)gp=sourcePad(source);}
-            let moveX = 0, moveZ = 0, moveY = 0;
-            let lookX = 0, lookY = 0;
-            let isFiring = false;
-            let isBoosting = false;
-
-            if (gp) {
-                // デッドゾーン処理（ドリフト対策）
-                const applyDeadzone = (val, dz = 0.14) => Math.abs(val) < dz ? 0 : val;
-
-                const ax0 = gp.axes[0] !== undefined ? applyDeadzone(gp.axes[0]) : 0;
-                const ax1 = gp.axes[1] !== undefined ? applyDeadzone(gp.axes[1]) : 0;
-                const ax2 = gp.axes[2] !== undefined ? applyDeadzone(gp.axes[2]) : 0;
-                const ax3 = gp.axes[3] !== undefined ? applyDeadzone(gp.axes[3]) : 0;
-
-                const pausePressed=!!gp.buttons[9]?.pressed;if(pausePressed&&!pausePadHeld&&isGameActive&&!demoMode){pausePadHeld=true;togglePause();return;}pausePadHeld=pausePressed;
-                const pressed = gp.buttons.some(b => b.pressed);
-                if(demoMode&&(pressed||Math.abs(ax0)+Math.abs(ax1)+Math.abs(ax2)+Math.abs(ax3)>.3)){stopDemo();padPressed=pressed;return;}
-                padPressed = pressed;
-                // 移動・カメラ操作マッピング
-                moveX = ax0;
-                moveZ = ax1;
-                lookX = ax2;
-                lookY = ax3;
-
-                // 十字キー（B12:上, B13:下, B14:左, B15:右）も移動補助に対応
-                if (gp.buttons[12]?.pressed) moveZ -= 1;
-                if (gp.buttons[13]?.pressed) moveZ += 1;
-                if (gp.buttons[14]?.pressed) moveX -= 1;
-                if (gp.buttons[15]?.pressed) moveX += 1;
-
-                // 上昇・下降 (L1/L: B4, R1/R: B5)
-                if (gp.buttons[4]?.pressed) moveY -= 1;
-                if (gp.buttons[5]?.pressed) moveY += 1;
-
-                // ブースト (L2/ZL: B6, X/Yボタン: B2/B3)
-                if (gp.buttons[6]?.pressed || (gp.buttons[6]?.value > 0.3) || gp.buttons[2]?.pressed || gp.buttons[3]?.pressed) {
-                    isBoosting = true;
-                }
-
-                // 射撃 (A/B: B0/B1, R2/ZR: B7)
-                if (gp.buttons[0]?.pressed || gp.buttons[1]?.pressed || gp.buttons[7]?.pressed || (gp.buttons[7]?.value > 0.3)) {
-                    isFiring = true;
-                }
-            }
-
-            if (!gp) padPressed = false;
-            if (!isGameActive) return;
-            const remote=null;
-            if(remote&&performance.now()-remote.time<300){moveX+=remote.x;moveZ+=remote.z;lookX+=remote.a;lookY+=remote.b;moveY+=Number(remote.up)-Number(remote.down);isFiring||=remote.fire;isBoosting||=remote.boost;}
-            moveX += touch.move.x; moveZ += touch.move.y;
-            lookX += touch.look.x; lookY += touch.look.y;
-            // キーボード入力の合成（コントローラー未接続時や併用テスト用）
-            if (keys['KeyW']) moveZ -= 1;
-            if (keys['KeyS']) moveZ += 1;
-            if (keys['KeyA']) moveX -= 1;
-            if (keys['KeyD']) moveX += 1;
-            if (keys['KeyE']) moveY += 1;
-            if (keys['KeyQ']) moveY -= 1;
-            if (keys['ArrowLeft']) lookX -= 0.8;
-            if (keys['ArrowRight']) lookX += 0.8;
-            if (keys['ArrowUp']) lookY -= 0.8;
-            if (keys['ArrowDown']) lookY += 0.8;
-            if (keys['ShiftLeft'] || keys['ShiftRight'] || keys['KeyB']) isBoosting = true;
-            if (keys['Space']) isFiring = true;
-
+            const input=readFlightInput(gp);
+            if(gp){
+                if(input.pause&&!pausePadHeld&&isGameActive&&!demoMode){pausePadHeld=true;togglePause();return;}
+                pausePadHeld=input.pause;
+                if(demoMode&&(input.anyButton||input.axisActivity>.3)){stopDemo();padPressed=input.anyButton;return;}
+            }else pausePadHeld=false;
+            padPressed=input.anyButton;
+            if(!isGameActive)return;
+            const local=mergeLocalInput(input,keys,touch);
+            let {x:moveX,y:moveY,z:moveZ,lookX,lookY,fire:isFiring,boost:isBoosting}=local;
             if(Math.abs(moveX)+Math.abs(moveZ)+Math.abs(moveY)+Math.abs(lookX)+Math.abs(lookY)>.15||isFiring||isBoosting)noteActivity();
             if(demoMode){const r=window.remoteInput;if(r&&performance.now()-r.time<300&&(r.fire||r.boost||r.missile||r.up||r.down||Math.abs(r.x)+Math.abs(r.z)+Math.abs(r.a)+Math.abs(r.b)>.3)){stopDemo();return;}let t=null,d=Infinity;for(const e of targets){const n=e.position.distanceToSquared(humanPlayers[0].position);if(n<d){d=n;t=e;}}if(t){const v=t.position.clone().sub(humanPlayers[0].position);const yaw=Math.atan2(-v.x,-v.z),pitch=Math.atan2(v.y,Math.hypot(v.x,v.z));const error=Math.atan2(Math.sin(yaw-humanPlayers[0].yaw),Math.cos(yaw-humanPlayers[0].yaw));lookX=THREE.MathUtils.clamp(-error/.045,-1,1);lookY=THREE.MathUtils.clamp((humanPlayers[0].pitch-pitch)/.035,-1,1);moveZ=d>400?-0.7:d<100?.6:0;moveX=Math.sin(performance.now()/900)*.5;moveY=THREE.MathUtils.clamp(v.y*.1,-.5,.5);isFiring=Math.abs(error)<.2;isBoosting=false;}}
             updateTraining(moveX,moveZ,moveY,lookX,lookY,isFiring,isBoosting);
