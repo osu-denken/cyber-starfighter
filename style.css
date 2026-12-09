@@ -116,3 +116,5 @@ button:disabled,.overlay button:disabled{opacity:.4;cursor:default}
 .split-goal{position:absolute;color:#eafaff;font-size:22px;text-shadow:0 0 8px #78e9f5;pointer-events:none}.split-goal.returning{color:#ffdb87;text-shadow:0 0 8px #ff9c40}.playing.coop #mission-radio{left:50%;bottom:18px;width:max-content;max-width:48vw;text-align:center;z-index:5}.playing.coop #mission-radio[hidden],.split-goal[hidden]{display:none!important}
 
 #coop-results:not([hidden]){display:grid;gap:6px;margin:12px 0}.coop-result-row{display:grid;grid-template-columns:1fr 1fr 1.2fr 1fr;gap:6px;padding:9px 6px;border-bottom:1px solid #a5d8f033;font-size:12px;font-variant-numeric:tabular-nums}.coop-result-row:nth-child(1) span:first-child{color:#78e9f5}.coop-result-row:nth-child(2) span:first-child{color:#55ddba}.coop-result-row:nth-child(3) span:first-child{color:#b8a2ff}
+
+.playing.coop #training-hud{display:none!important}.split-guide:not([hidden]){display:block!important;color:#eaf3ff;border-top:1px solid #a5d8f044;padding-top:5px}.split-guide[hidden]{display:none!important}
