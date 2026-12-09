@@ -175,3 +175,31 @@ export function updateShipEffects(player, random=Math.random) {
         }
     });
 }
+
+export function playerStatusText(player,other,routeInstruction) {
+    if(!player.ship||player.hp<=0)return '撃墜 — '+(other.id+1)+'Pを観戦中';
+    if(other.rescuePoint)return (other.id+1)+'P救援地点 '+Math.round(player.ship.position.distanceTo(other.rescuePoint))+' m / 救援 '+Math.floor(other.rescueTicks/180*100)+'%';
+    return routeInstruction(player.ship.position);
+}
+export function drawPlayerRadar(ctx,player,world,THREE) {
+    ctx.clearRect(0,0,160,160);
+    const position=player.hp>0?player.ship?.position:null;
+    if(!position)return;
+    const accent=id=>id===0?'#78e9f5':'#55ddba';
+    ctx.strokeStyle='#82d7e64d';ctx.lineWidth=1;
+    for(const r of [25,50,75]){ctx.beginPath();ctx.arc(80,80,r,0,Math.PI*2);ctx.stroke();}
+    ctx.beginPath();ctx.moveTo(5,80);ctx.lineTo(155,80);ctx.moveTo(80,5);ctx.lineTo(80,155);ctx.stroke();
+    const p=new THREE.Vector3(),axis=new THREE.Vector3(0,1,0);
+    const dot=(pos,color,r)=>{
+        if(!pos)return;
+        p.copy(pos).sub(position).applyAxisAngle(axis,-player.yaw);
+        const scale=75/Math.max(65,Math.hypot(p.x,p.z));
+        ctx.fillStyle=color;ctx.beginPath();ctx.arc(80+p.x*scale,80+p.z*scale,r,0,Math.PI*2);ctx.fill();
+    };
+    for(const t of world.targets)dot(t.position,t.userData.isBoss?'#ffbd67':t.userData.interceptor?'#60e6bc':'#ff647f',t.userData.isBoss?5:3);
+    for(const other of world.players)if(other!==player){if(other.hp>0)dot(other.ship?.position,accent(other.id),3);dot(other.rescuePoint,accent(other.id),5);}
+    dot(world.wingman?.position,'#b8a2ff',3);
+    for(const d of world.items)dot(d.position,d.userData.type==='heal'?'#60e6bc':d.userData.type==='boost'?'#67c9ff':'#facc15',2.5);
+    dot(world.goal,'#fff',4);
+    ctx.fillStyle=accent(player.id);ctx.beginPath();ctx.moveTo(80,74);ctx.lineTo(76,85);ctx.lineTo(84,85);ctx.closePath();ctx.fill();
+}
