@@ -455,7 +455,11 @@
         function fireCoopLaser(target){if(!coopShip)return;const geo=new THREE.CylinderGeometry(.08,.08,2.8,8);geo.rotateX(Math.PI/2);const laser=new THREE.Mesh(geo,new THREE.MeshBasicMaterial({color:0x55ddba}));laser.position.copy(coopShip.position);const dir=target.sub(coopShip.position).normalize();laser.quaternion.setFromUnitVectors(new THREE.Vector3(0,0,-1),dir);laser.userData={velocity:dir.multiplyScalar(2),life:75};scene.add(laser);lasers.push(laser);}
         function damageCoop(amount){if(!coopShip||coopInvulnerable>0)return;coopHP=Math.max(0,coopHP-amount);coopInvulnerable=45;createExplosion(coopShip.position,0x55ddba);if(!coopHP)removeCoop();}
         function connectedPads(){return Array.from(navigator.getGamepads?.()||[]).filter(Boolean);}
-        function setCoop(active){coop=active;if(!active)removeCoop();coopPads=active?connectedPads().slice(0,2).map(p=>p.index):[];document.body.classList.toggle('coop',active);if(active)activeGamepadIndex=coopPads[0];if(camera){camera.aspect=(innerWidth/innerHeight)*(active?.5:1);camera.updateProjectionMatrix();}}
+        function controllerSources(){return [...connectedPads().map(p=>({type:'pad',index:p.index})),...(window.remoteSlots||[]).flatMap((s,i)=>s.channel?.readyState==='open'?[{type:'remote',index:i}]:[])];}
+        function remotePad(index){const s=window.remoteSlots?.[index],r=s?.input;if(s?.channel?.readyState!=='open'||!r||performance.now()-r.time>=300)return null;const buttons=Array.from({length:17},()=>({pressed:false,value:0}));for(const [i,k] of [[4,'down'],[5,'up'],[6,'boost'],[7,'fire'],[10,'missile']])buttons[i]={pressed:!!r[k],value:Number(!!r[k])};return {axes:[r.x,r.z,r.a,r.b],buttons};}
+        function sourcePad(source){return source?.type==='remote'?remotePad(source.index):source?.type==='pad'?navigator.getGamepads?.()[source.index]:null;}
+        function sourceConnected(source){return source?.type==='remote'?window.remoteSlots?.[source.index]?.channel?.readyState==='open':!!sourcePad(source);}
+        function setCoop(active){coop=active;if(!active)removeCoop();coopPads=active?controllerSources().slice(0,2):[];document.body.classList.toggle('coop',active);if(active)activeGamepadIndex=coopPads[0]?.type==='pad'?coopPads[0].index:null;if(camera){camera.aspect=(innerWidth/innerHeight)*(active?.5:1);camera.updateProjectionMatrix();}}
         function updateSplitHUD(){
  const layer=document.getElementById('split-labels');layer.hidden=!coop||!isGameActive;if(layer.hidden||!coopCamera)return;
  for(const [view,cam] of [[0,camera],[1,coopCamera]]){cam.updateMatrixWorld(true);for(const [key,unit,hp] of [['p1',playerDrone,playerHP],['p2',coopShip,coopHP],['ai',aiWingman,wingmanHP]]){const el=document.getElementById('split-'+view+'-'+key);el.hidden=!unit;if(!unit)continue;const p=unit.position.clone().add(new THREE.Vector3(0,1.5,0)).project(cam);el.hidden=p.z< -1||p.z>1||Math.abs(p.x)>1||Math.abs(p.y)>1;if(!el.hidden){el.style.left=(view*50+(p.x+1)*25)+'%';el.style.top=((1-p.y)*50)+'%';el.textContent=({p1:'1P',p2:'2P',ai:'AI'})[key]+' '+hp+'%';}}}
@@ -463,7 +467,7 @@
  }
  let splitHudAt=0;
  function renderViews(){if(!coop){renderer.setScissorTest(false);renderer.setViewport(0,0,innerWidth,innerHeight);renderer.render(scene,camera);return;}if(!coopCamera)coopCamera=new THREE.PerspectiveCamera(65,1,.1,1000);const w=Math.floor(innerWidth/2),h=innerHeight;camera.aspect=w/h;camera.updateProjectionMatrix();coopCamera.aspect=(innerWidth-w)/h;coopCamera.updateProjectionMatrix();const pos=coopShip?.position||playerDrone.position;const offset=new THREE.Vector3(0,2,9).applyAxisAngle(new THREE.Vector3(1,0,0),coopPitch*.6).applyAxisAngle(new THREE.Vector3(0,1,0),coopYaw);coopCamera.position.copy(pos).add(offset);coopCamera.lookAt(pos.clone().add(new THREE.Vector3(0,0,-16).applyAxisAngle(new THREE.Vector3(1,0,0),coopPitch).applyAxisAngle(new THREE.Vector3(0,1,0),coopYaw)));renderer.setScissorTest(true);renderer.setViewport(0,0,w,h);renderer.setScissor(0,0,w,h);starField.position.copy(camera.position);renderer.render(scene,camera);renderer.setViewport(w,0,innerWidth-w,h);renderer.setScissor(w,0,innerWidth-w,h);starField.position.copy(coopCamera.position);renderer.render(scene,coopCamera);renderer.setScissorTest(false);if(performance.now()-splitHudAt>50){splitHudAt=performance.now();updateSplitHUD();}}
-        function updateCoop(){if(!coop||!isGameActive||!coopShip)return;const gp=navigator.getGamepads?.()[coopPads[1]];if(!gp){coopVelocity.set(0,0,0);return;}const dz=v=>Math.abs(v||0)<.14?0:v;const pressed=i=>!!gp.buttons[i]?.pressed;coopYaw-=dz(gp.axes[2])*.045;coopPitch=THREE.MathUtils.clamp(coopPitch-dz(gp.axes[3])*.035,-1.2,1.2);const boost=(pressed(6)||pressed(2)||pressed(3))&&coopBoost>1;coopBoost=THREE.MathUtils.clamp(coopBoost+(boost?-.85:.55),0,100);const v=new THREE.Vector3(dz(gp.axes[0])+Number(pressed(15))-Number(pressed(14)),Number(pressed(5))-Number(pressed(4)),dz(gp.axes[1])+Number(pressed(13))-Number(pressed(12)));if(boost&&v.lengthSq()<.01)v.z=-1;if(v.lengthSq()>1)v.normalize();v.applyAxisAngle(new THREE.Vector3(0,1,0),coopYaw).multiplyScalar(boost?.85:.42);coopVelocity.lerp(v,.2);coopShip.position.add(coopVelocity);coopShip.position.x=THREE.MathUtils.clamp(coopShip.position.x,gameMode==='stage'?-110:-62,gameMode==='stage'?110:62);coopShip.position.y=THREE.MathUtils.clamp(coopShip.position.y,1.8,36);coopShip.position.z=THREE.MathUtils.clamp(coopShip.position.z,gameMode==='stage'?-610:-62,62);coopShip.rotation.set(coopPitch,coopYaw,0,'YXZ');if(coopCooldown>0)coopCooldown--;if((pressed(0)||pressed(1)||pressed(7))&&coopCooldown<=0){coopCooldown=10;fireCoopLaser(coopShip.position.clone().add(new THREE.Vector3(0,0,-100).applyAxisAngle(new THREE.Vector3(1,0,0),coopPitch).applyAxisAngle(new THREE.Vector3(0,1,0),coopYaw)));}if(v.lengthSq()>.01||pressed(0)||pressed(7))noteActivity();}
+        function updateCoop(){if(!coop||!isGameActive||!coopShip)return;const gp=sourcePad(coopPads[1]);if(!gp){coopVelocity.set(0,0,0);return;}const dz=v=>Math.abs(v||0)<.14?0:v;const pressed=i=>!!gp.buttons[i]?.pressed;coopYaw-=dz(gp.axes[2])*.045;coopPitch=THREE.MathUtils.clamp(coopPitch-dz(gp.axes[3])*.035,-1.2,1.2);const boost=(pressed(6)||pressed(2)||pressed(3))&&coopBoost>1;coopBoost=THREE.MathUtils.clamp(coopBoost+(boost?-.85:.55),0,100);const v=new THREE.Vector3(dz(gp.axes[0])+Number(pressed(15))-Number(pressed(14)),Number(pressed(5))-Number(pressed(4)),dz(gp.axes[1])+Number(pressed(13))-Number(pressed(12)));if(boost&&v.lengthSq()<.01)v.z=-1;if(v.lengthSq()>1)v.normalize();v.applyAxisAngle(new THREE.Vector3(0,1,0),coopYaw).multiplyScalar(boost?.85:.42);coopVelocity.lerp(v,.2);coopShip.position.add(coopVelocity);coopShip.position.x=THREE.MathUtils.clamp(coopShip.position.x,gameMode==='stage'?-110:-62,gameMode==='stage'?110:62);coopShip.position.y=THREE.MathUtils.clamp(coopShip.position.y,1.8,36);coopShip.position.z=THREE.MathUtils.clamp(coopShip.position.z,gameMode==='stage'?-610:-62,62);coopShip.rotation.set(coopPitch,coopYaw,0,'YXZ');if(coopCooldown>0)coopCooldown--;if((pressed(0)||pressed(1)||pressed(7))&&coopCooldown<=0){coopCooldown=10;fireCoopLaser(coopShip.position.clone().add(new THREE.Vector3(0,0,-100).applyAxisAngle(new THREE.Vector3(1,0,0),coopPitch).applyAxisAngle(new THREE.Vector3(0,1,0),coopYaw)));}if(v.lengthSq()>.01||pressed(0)||pressed(7))noteActivity();}
 
         function initThree() {
             const container = document.getElementById('canvas-container');
@@ -1283,7 +1287,7 @@
         }
         function updateTraining(moveX,moveZ,moveY,lookX,lookY,firing,boosting){
             if(!guideEnabled||!isGameActive)return;
-            const now=performance.now(),device=Array.from(navigator.getGamepads?.()||[]).some(Boolean)?'pad':window.remoteInput&&now-window.remoteInput.time<300?'remote':matchMedia('(pointer:coarse)').matches?'touch':'keyboard';
+            const now=performance.now(),device=Array.from(navigator.getGamepads?.()||[]).some(Boolean)?'pad':controllerSources().some(s=>s.type==='remote')?'remote':matchMedia('(pointer:coarse)').matches?'touch':'keyboard';
             if(targets.length)guideCombatSeen=true;
             if(guideStep<0){showGuide(guideCombatSeen?4:0,device,now);return;}
             if(guideCombatSeen&&guideStep<4){showGuide(4,device,now);return;}
@@ -1304,8 +1308,8 @@
         let lastActivity=performance.now(), exhibitionElapsed=0, demoMode=false,demoStarted=0,rankingEntry=null;
         const demoToggle=document.getElementById('demo-enabled');demoToggle.checked=localStorage.getItem('cyber-demo')!=='false';demoToggle.onchange=()=>localStorage.setItem('cyber-demo',String(demoToggle.checked));
         let secondPlayerJoined=false;
-        function updatePartyMenu(){const button=document.getElementById('coop-start'),count=connectedPads().length;button.disabled=!secondPlayerJoined&&count<2;button.setAttribute('aria-pressed',String(secondPlayerJoined));const label=secondPlayerJoined?'2P参加中 −':'＋ 2Pを追加';if(button.textContent!==label)button.textContent=label;button.title=count<2?'コントローラーを2台接続してください':secondPlayerJoined?'2Pを解除':'2Pを追加';}
-        document.getElementById('coop-start').onclick=()=>{if(!secondPlayerJoined&&connectedPads().length<2)return;secondPlayerJoined=!secondPlayerJoined;updatePartyMenu();document.getElementById('title-ranking-mode').value=secondPlayerJoined?'coop-challenge':'challenge';renderTitleRanking();};
+        function updatePartyMenu(){const button=document.getElementById('coop-start'),count=controllerSources().length;button.disabled=!secondPlayerJoined&&count<2;button.setAttribute('aria-pressed',String(secondPlayerJoined));const label=secondPlayerJoined?'2P参加中 −':'＋ 2Pを追加';if(button.textContent!==label)button.textContent=label;button.title=count<2?'ゲームパッドまたはスマホを2台接続してください':secondPlayerJoined?'2Pを解除':'2Pを追加';}
+        document.getElementById('coop-start').onclick=()=>{if(!secondPlayerJoined&&controllerSources().length<2)return;secondPlayerJoined=!secondPlayerJoined;updatePartyMenu();document.getElementById('title-ranking-mode').value=secondPlayerJoined?'coop-challenge':'challenge';renderTitleRanking();};
         function startDemo(){setCoop(false);demoMode=true;demoStarted=performance.now();gameMode='challenge';startNewGame();document.getElementById('demo-banner').hidden=false;}
         function stopDemo(){if(demoMode)returnToTitle();}
         function noteActivity(){lastActivity=performance.now();}
@@ -1331,7 +1335,7 @@
         document.getElementById('ranking-export').onclick=()=>{const quote=v=>'"'+String(v).replace(/^[=+@\-\t\r]/,m=>"'"+m).replaceAll('"','""')+'"';const rows=[['mode','rank','name','score','kills']];for(const [mode,list] of Object.entries(rankings()))list.forEach((r,i)=>rows.push([mode,i+1,r.name||'ゲスト',r.score,r.kills]));const url=URL.createObjectURL(new Blob(['\uFEFF'+rows.map(r=>r.map(quote).join(',')).join('\r\n')],{type:'text/csv;charset=utf-8'}));const a=document.createElement('a');a.href=url;a.download='cyber-starfighter-ranking.csv';a.click();setTimeout(()=>URL.revokeObjectURL(url),1000);};
         document.getElementById('ranking-reset').onclick=()=>{if(confirm('全ランキングと最高スコアを初期化する？')){localStorage.removeItem('cyber-rankings');localStorage.removeItem('cyber-best');stages.forEach((_,i)=>localStorage.removeItem('cyber-stage-best-'+i));}};
         function startNewGame() {
-            if(!demoMode&&secondPlayerJoined&&connectedPads().length<2){returnToTitle();return;}setCoop(!demoMode&&secondPlayerJoined);
+            if(!demoMode&&secondPlayerJoined&&controllerSources().length<2){returnToTitle();return;}setCoop(!demoMode&&secondPlayerJoined);
             noteActivity();exhibitionElapsed=0;hazardNext=0;musicBeat=0;musicNext=0;document.getElementById('hazard-warning').hidden=true;comboCount=0;comboUntil=0;updateCombo();reactionAt=performance.now();reactionHP=100;reactionKills=0;reactionBoost=100;reactionIdle=false;reactionCritical=false;
             if(!demoMode)initAudio();
             clearRouteWorld();routeIndex=0;routeFighting=false;arenaDecor.visible=gameMode==='challenge';
@@ -1449,7 +1453,7 @@
         }
         function updateGamepad() {
             const gamepads = navigator.getGamepads ? navigator.getGamepads() : [];
-            if(coop)activeGamepadIndex=coopPads[0];
+            if(coop)activeGamepadIndex=coopPads[0]?.type==='pad'?coopPads[0].index:null;
             let gp = null;
 
             // アクティブなゲームパッドを探す
@@ -1465,6 +1469,7 @@
                 }
             }
 
+            if(coop)gp=sourcePad(coopPads[0]);else if(!gp){const source=controllerSources().find(s=>s.type==='remote');if(source)gp=sourcePad(source);}
             let moveX = 0, moveZ = 0, moveY = 0;
             let lookX = 0, lookY = 0;
             let isFiring = false;
@@ -1512,7 +1517,7 @@
 
             if (!gp) padPressed = false;
             if (!isGameActive) return;
-            const remote=window.remoteInput;
+            const remote=null;
             if(remote&&performance.now()-remote.time<300){moveX+=remote.x;moveZ+=remote.z;lookX+=remote.a;lookY+=remote.b;moveY+=Number(remote.up)-Number(remote.down);isFiring||=remote.fire;isBoosting||=remote.boost;}
             moveX += touch.move.x; moveZ += touch.move.y;
             lookX += touch.look.x; lookY += touch.look.y;
@@ -1685,7 +1690,7 @@
             updateUnitLabel('wingman-label',isAiEnabled?aiWingman:null,1.6);
             document.getElementById('wingman-hp').style.width=wingmanHP+'%';document.getElementById('wingman-hp-text').textContent=wingmanHP+'%';
             document.getElementById('wingman-hud').hidden=!isAiEnabled;document.getElementById('wingman-hud-text').textContent=wingmanHP?wingmanHP+'%':'撃墜';
-            commandButton.hidden = !isAiEnabled;document.getElementById('coop-hp').textContent=coopHP?coopHP+'%':'撃墜・次エリアで復帰';document.getElementById('coop-boost').textContent=Math.round(coopBoost)+'%';document.getElementById('coop-connection').textContent=coop&&!navigator.getGamepads?.()[coopPads[1]]?'2P コントローラー未接続':'';
+            commandButton.hidden = !isAiEnabled;document.getElementById('coop-hp').textContent=coopHP?coopHP+'%':'撃墜・次エリアで復帰';document.getElementById('coop-boost').textContent=Math.round(coopBoost)+'%';document.getElementById('coop-connection').textContent=coop&&!sourceConnected(coopPads[1])?'2P コントローラー未接続':'';
             const arrow = document.getElementById('enemy-direction');
             let nearest=null, distance=Infinity;
             for(const t of targets){const d=t.position.distanceToSquared(playerDrone.position);if(d<distance){nearest=t;distance=d;}}
@@ -1812,7 +1817,7 @@
 
             // ゲームパッド＆移動更新
             updateGamepad();
-            if(isGameActive){updateLock();if(missileCooldown>0)missileCooldown--;const gp=navigator.getGamepads?.()[activeGamepadIndex];if(keys['KeyF']||gp?.buttons[10]?.pressed||(window.remoteInput?.missile&&performance.now()-window.remoteInput.time<300))fireMissile();}
+            if(isGameActive){updateLock();if(missileCooldown>0)missileCooldown--;const gp=coop?sourcePad(coopPads[0]):navigator.getGamepads?.()[activeGamepadIndex]||sourcePad(controllerSources().find(s=>s.type==='remote'));if(keys['KeyF']||gp?.buttons[10]?.pressed||(window.remoteInput?.missile&&performance.now()-window.remoteInput.time<300))fireMissile();}
             starField.position.copy(camera.position);
             if (isGameActive && now-lastHudUpdate>=50) {lastHudUpdate=now;updateCombatHUD();}
             if (!isGameActive) return;
