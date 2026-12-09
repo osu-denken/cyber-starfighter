@@ -1,3 +1,6 @@
+export function createPlayerState(id, hp = 100) {
+    return {id, hp, invulnerable:0, rescuePoint:null, rescueTicks:0};
+}
 export function applyDamage(player, amount) {
     if (!player.ship || player.hp <= 0 || player.invulnerable > 0) return false;
     player.hp = Math.max(0, player.hp - amount);
