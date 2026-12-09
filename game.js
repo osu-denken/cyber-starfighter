@@ -1434,7 +1434,7 @@
         function updateMenuPad(now){
             const gp=Array.from(navigator.getGamepads?.()||[]).find(Boolean);
             if(!gp){menuPadPrevious={};menuPadOverlay=null;document.querySelectorAll('.pad-selected').forEach(e=>e.classList.remove('pad-selected'));return;}
-            const input={up:!!gp.buttons[12]?.pressed||gp.axes[1]<-.55,down:!!gp.buttons[13]?.pressed||gp.axes[1]>.55,left:!!gp.buttons[14]?.pressed||gp.axes[0]<-.55,right:!!gp.buttons[15]?.pressed||gp.axes[0]>.55,ok:!!gp.buttons[0]?.pressed,back:!!gp.buttons[1]?.pressed};
+            const input={up:!!gp.buttons[12]?.pressed||gp.axes[1]<-.55,down:!!gp.buttons[13]?.pressed||gp.axes[1]>.55,left:!!gp.buttons[14]?.pressed||gp.axes[0]<-.55,right:!!gp.buttons[15]?.pressed||gp.axes[0]>.55,ok:!!gp.buttons[0]?.pressed||!!gp.buttons[1]?.pressed||!!gp.buttons[7]?.pressed||(gp.buttons[7]?.value||0)>.5,back:!!gp.buttons[3]?.pressed};
             const edge=k=>input[k]&&!menuPadPrevious[k];const overlay=Array.from(document.querySelectorAll('.overlay:not(.hidden)')).find(e=>e.id!=='loading-overlay');
             if(overlay&&(!isGameActive||paused)&&!demoMode){
                 const buttons=Array.from(overlay.querySelectorAll('button:not(:disabled),input[type=checkbox],select')).filter(e=>e.getClientRects().length&&!e.hidden);
