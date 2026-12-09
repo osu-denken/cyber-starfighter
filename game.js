@@ -283,6 +283,7 @@
         }
 
         window.initLocalAI = initLocalAI;
+        window.clearTacticClassifier=()=>{aiClassifier=null;updateAiToggleButton();};
 
         async function evaluateTacticsWithAI(force = false) {
             if (!isGameActive || !isAiEnabled || isAiThinking || wingmanCommand !== 0) return;
@@ -315,7 +316,7 @@
 
             try {
                 const startT = performance.now();
-                const output = await aiClassifier(situationText, candidateLabels);
+                const classifier=aiClassifier;const output = await classifier(situationText, candidateLabels);if(classifier!==aiClassifier)return;
                 const elapsedMs = Math.round(performance.now() - startT);
 
                 if (!isAiEnabled || wingmanCommand !== 0) return;
