@@ -86,8 +86,8 @@
                 for(let i=0;i<8;i++){const a=i*Math.PI/4;part(new THREE.BoxGeometry(3,3,14),light,Math.cos(a)*20,Math.sin(a)*20,-28);}
             }
         }
-        let hazardNext=0;
-        function updateStageHazards(now){if(!isGameActive||gameMode!=='stage'||!routeWorld)return;let danger=false;for(const o of routeWorld.children){if(!o.userData.hazard)continue;o.rotation.z=now*.0005;const d=playerState.position.distanceTo(o.position);if(d<o.userData.hazard){danger=true;if(now>hazardNext){hazardNext=now+1200;damagePlayer(6);}}}document.getElementById('hazard-warning').hidden=!danger;}
+        let hazardNext=0,coopHazardNext=0;
+        function updateStageHazards(now){if(!isGameActive||gameMode!=='stage'||!routeWorld)return;let danger=false,coopDanger=false;for(const o of routeWorld.children){if(!o.userData.hazard)continue;o.rotation.z=now*.0005;const d=playerState.position.distanceTo(o.position);if(d<o.userData.hazard){danger=true;if(now>hazardNext){hazardNext=now+1200;damagePlayer(6);}}if(coopShip&&coopShip.position.distanceTo(o.position)<o.userData.hazard){coopDanger=true;if(now>coopHazardNext){coopHazardNext=now+1200;damageCoop(6);}}}const warning=document.getElementById('hazard-warning');warning.hidden=!danger&&!coopDanger;warning.textContent=(coop?(danger&&coopDanger?'1P・2P：':danger?'1P：':'2P：'):'')+'危険宙域 — 離脱せよ';}
         function resolveRouteCollision(position=playerState.position,velocity=playerState.velocity,damage=damagePlayer){
             if(!routeWorld||gameMode!=='stage')return;
             for(const rock of routeWorld.children){
@@ -1341,7 +1341,7 @@
         document.getElementById('ranking-reset').onclick=()=>{if(confirm('全ランキングと最高スコアを初期化する？')){localStorage.removeItem('cyber-rankings');localStorage.removeItem('cyber-best');stages.forEach((_,i)=>localStorage.removeItem('cyber-stage-best-'+i));}};
         function startNewGame() {
             if(!demoMode&&secondPlayerJoined&&controllerSources().length<2){returnToTitle();return;}setCoop(!demoMode&&secondPlayerJoined);
-            controllerPause=false;missingControllerSince=0;noteActivity();exhibitionElapsed=0;hazardNext=0;musicBeat=0;musicNext=0;document.getElementById('hazard-warning').hidden=true;comboCount=0;comboUntil=0;updateCombo();reactionAt=performance.now();reactionHP=100;reactionKills=0;reactionBoost=100;reactionIdle=false;reactionCritical=false;
+            controllerPause=false;missingControllerSince=0;noteActivity();exhibitionElapsed=0;hazardNext=0;coopHazardNext=0;musicBeat=0;musicNext=0;document.getElementById('hazard-warning').hidden=true;comboCount=0;comboUntil=0;updateCombo();reactionAt=performance.now();reactionHP=100;reactionKills=0;reactionBoost=100;reactionIdle=false;reactionCritical=false;
             if(!demoMode)initAudio();
             clearRouteWorld();routeIndex=0;routeFighting=false;arenaDecor.visible=gameMode==='challenge';
             document.getElementById('mission-radio').hidden=true;
