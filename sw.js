@@ -1,4 +1,4 @@
-const CACHE='cyber-starfighter-v14', CORE=['./','./index.html','./style.css','./boot.js','./game.js','./ai-worker.js','./manifest.webmanifest','./icon.svg'];
+const CACHE='cyber-starfighter-v15', CORE=['./','./index.html','./style.css','./boot.js','./game.js','./ai-worker.js','./remote.js','./controller.html','./manifest.webmanifest','./icon.svg'];
 self.addEventListener('install',e=>e.waitUntil(caches.open(CACHE).then(c=>c.addAll(CORE)).then(()=>self.skipWaiting())));
 self.addEventListener('activate',e=>e.waitUntil(self.clients.claim()));
 self.addEventListener('fetch',e=>{if(e.request.method!=='GET'||e.request.headers.has('range'))return;e.respondWith((async()=>{const c=await caches.open(CACHE);const local=new URL(e.request.url).origin===self.location.origin;const hit=await c.match(e.request);if(!local){if(hit)return hit;const old=await caches.match(e.request);if(old)return old;}try{const r=await fetch(e.request);if(r.ok||r.type==='opaque'){try{await c.put(e.request,r.clone());}catch{}}return r;}catch{return hit||(e.request.mode==='navigate'?await c.match('./index.html'):null)||Response.error();}})());});

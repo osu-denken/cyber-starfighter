@@ -1433,6 +1433,8 @@
 
             if (!gp) padPressed = false;
             if (!isGameActive) return;
+            const remote=window.remoteInput;
+            if(remote&&performance.now()-remote.time<300){moveX+=remote.x;moveZ+=remote.z;lookX+=remote.a;lookY+=remote.b;moveY+=Number(remote.up)-Number(remote.down);isFiring||=remote.fire;isBoosting||=remote.boost;}
             moveX += touch.move.x; moveZ += touch.move.y;
             lookX += touch.look.x; lookY += touch.look.y;
             // キーボード入力の合成（コントローラー未接続時や併用テスト用）
@@ -1701,7 +1703,7 @@
 
             // ゲームパッド＆移動更新
             updateGamepad();
-            if(isGameActive){updateLock();if(missileCooldown>0)missileCooldown--;const gp=navigator.getGamepads?.()[activeGamepadIndex];if(keys['KeyF']||gp?.buttons[10]?.pressed)fireMissile();}
+            if(isGameActive){updateLock();if(missileCooldown>0)missileCooldown--;const gp=navigator.getGamepads?.()[activeGamepadIndex];if(keys['KeyF']||gp?.buttons[10]?.pressed||(window.remoteInput?.missile&&performance.now()-window.remoteInput.time<300))fireMissile();}
             starField.position.copy(camera.position);
             if (isGameActive && now-lastHudUpdate>=50) {lastHudUpdate=now;updateCombatHUD();}
             if (!isGameActive) return;
