@@ -18,7 +18,8 @@ window.loadAiModel=()=>{
  return modelLoadPromise;
 };
 document.getElementById('btn-retry-ai').onclick=()=>window.loadAiModel();
-function showTitle(){loading.classList.add('hidden');title.classList.remove('hidden');}
+let titleShown=false;
+function showTitle(){if(titleShown)return;titleShown=true;loading.classList.add('hidden');title.classList.remove('hidden');}
 skip.onclick=()=>{stopWorker();showTitle();};
 if('serviceWorker'in navigator){navigator.serviceWorker.register('./sw.js').then(()=>{status.textContent='オフライン保存を準備中';return navigator.serviceWorker.ready;}).then(()=>status.textContent='ゲーム本体を保存済み').catch(()=>status.textContent='オフライン準備失敗');}
 try{
@@ -26,7 +27,7 @@ try{
  await load('https://cdnjs.cloudflare.com/ajax/libs/three.js/r128/three.min.js');
  message.textContent='ゲームを準備中…';bar.style.width='40%';
  try{await load('https://cdnjs.cloudflare.com/ajax/libs/tone/14.8.49/Tone.js');}catch{}
- await load('./game.js');
+ await load('./game.js?v=17');
  const start=document.getElementById('btn-start-game');start.disabled=false;start.textContent='出撃する';
  if(document.getElementById('btn-toggle-ai').getAttribute('aria-pressed')==='true'){
  message.textContent='AIモデルを準備中…';bar.style.width='60%';skip.hidden=false;

@@ -32,3 +32,6 @@
 #target-lock,#missile-status{display:none;position:fixed;z-index:4;pointer-events:none;color:#ffdb87;font-size:11px} .playing #target-lock:not([hidden]){display:grid;place-items:center;width:58px;height:58px;border:1px solid #ffdb87;transform:translate(-50%,-50%);border-radius:8px;text-shadow:0 1px 4px #000}.playing #missile-status:not([hidden]){display:block;left:50%;top:calc(50% + 48px);transform:translateX(-50%);text-shadow:0 1px 4px #000}
 
 .title-modes{display:grid;grid-template-columns:1fr 1fr;gap:8px;width:100%}.title-modes button{width:100%;min-width:0;font-size:clamp(11px,3vw,14px);padding:12px 6px}
+
+/* Title layout: size against the actual content width, not the viewport. */
+#start-overlay{padding:clamp(16px,5vw,72px);overflow-x:hidden;grid-template-columns:minmax(0,1fr)}#start-overlay main{width:min(100%,540px);min-width:0;max-width:100%;overflow-x:hidden;container-type:inline-size;padding:4px}#start-overlay h1{font-size:clamp(24px,8vw,52px);font-size:clamp(20px,13cqi,70px);letter-spacing:-.055em;line-height:1.04;margin:0 0 24px;white-space:nowrap}#start-overlay .title-modes{display:grid;grid-template-columns:minmax(0,1fr) minmax(0,1fr);gap:8px;width:100%}#start-overlay .title-modes button{width:100%;margin:0;min-width:0;white-space:normal;overflow-wrap:anywhere}#start-overlay main>button{width:100%}
