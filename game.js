@@ -25,7 +25,18 @@
         let activeGamepadIndex = null;
         let score = 0;
         let killsCount = 0;
-        const GAME_DURATION = 60.0;
+        const GAME_DURATION = 180.0;
+        const WAVE_COUNT = 5;
+        let wave = 1, waveDelay = 0;
+        function updateWaveHUD() {
+            document.getElementById('wave-display').textContent = `${wave} / ${WAVE_COUNT}`;
+            document.getElementById('enemy-count').textContent = targets.length;
+        }
+        function deployWave() {
+            for (let i = 0; i < 3 + wave; i++) spawnTarget(wave === WAVE_COUNT && i === 0);
+            updateWaveHUD();
+            showToast(wave === WAVE_COUNT ? 'FINAL WAVE — DREADNOUGHT' : `WAVE ${wave} — ENGAGE`);
+        }
         let timeLeft = GAME_DURATION;
         let isGameActive = false;
         let isGameOver = false;
@@ -297,7 +308,8 @@
         function initThree() {
             const container = document.getElementById('canvas-container');
             scene = new THREE.Scene();
-            scene.fog = new THREE.FogExp2(0x050814, 0.011);
+            scene.background = new THREE.Color(0x030711);
+            scene.fog = new THREE.FogExp2(0x030711, 0.005);
 
             camera = new THREE.PerspectiveCamera(65, window.innerWidth / window.innerHeight, 0.1, 1000);
 
@@ -326,19 +338,23 @@
             // 天井グリッド（上下の空間認識用）
             const topGrid = new THREE.GridHelper(220, 28, 0xf43f5e, 0x0f172a);
             topGrid.position.y = 40;
+            topGrid.material.transparent = true;
+            topGrid.material.opacity = 0.12;
             scene.add(topGrid);
+            gridHelper.material.transparent = true;
+            gridHelper.material.opacity = 0.30;
 
             // 背景のスターフィールド（宇宙空間・サイバー粒子）
             const starsGeo = new THREE.BufferGeometry();
-            const starCount = 600;
+            const starCount = 2400;
             const starPositions = new Float32Array(starCount * 3);
             for (let i = 0; i < starCount * 3; i += 3) {
                 starPositions[i] = (Math.random() - 0.5) * 240;
-                starPositions[i + 1] = Math.random() * 80;
+                starPositions[i + 1] = (Math.random() - 0.5) * 240;
                 starPositions[i + 2] = (Math.random() - 0.5) * 240;
             }
             starsGeo.setAttribute('position', new THREE.BufferAttribute(starPositions, 3));
-            const starsMat = new THREE.PointsMaterial({ color: 0x7dd3fc, size: 0.45, transparent: true, opacity: 0.7 });
+            const starsMat = new THREE.PointsMaterial({ color: 0x7dd3fc, size: 0.24, transparent: true, opacity: 0.85, fog: false });
             const starField = new THREE.Points(starsGeo, starsMat);
             scene.add(starField);
 
@@ -402,8 +418,8 @@
             const createFighterWing = (isLeft) => {
                 const wingGroup = new THREE.Group();
                 const sign = isLeft ? -1 : 1;
-                const accentColor = isLeft ? 0x00c3e3 : 0xff4554; // Joy-Con ネオンブルー / ネオンレッド
-                const accentEmissive = isLeft ? 0x0088aa : 0xaa1122;
+                const accentColor = isLeft ? 0x62f5ff : 0x62f5ff; // Joy-Con ネオンブルー / ネオンレッド
+                const accentEmissive = 0x0088aa;
 
                 // 主翼ブレード
                 const mainWingGeo = new THREE.BoxGeometry(1.75, 0.08, 1.1);
@@ -706,16 +722,16 @@
         }
 
         // --- 破壊ターゲット生成（HPゲージ・射撃タイマー付き） ---
-        function spawnTarget() {
-            const isHeavy = Math.random() < 0.3; // 30%の確率で高耐久ヘビーターゲット
-            const maxHp = isHeavy ? 5 : 3;
-            const radius = isHeavy ? 2.1 : 1.5;
+        function spawnTarget(isBoss = false) {
+            const isHeavy = isBoss || Math.random() < Math.min(0.65, 0.15 + wave * 0.08); // 30%の確率で高耐久ヘビーターゲット
+            const maxHp = isBoss ? 36 : isHeavy ? 5 + Math.floor(wave / 2) : 3;
+            const radius = isBoss ? 5 : isHeavy ? 2.1 : 1.5;
 
             const group = new THREE.Group();
 
             // コア本体
             const geo = isHeavy ? new THREE.DodecahedronGeometry(radius, 0) : new THREE.OctahedronGeometry(radius, 0);
-            const baseColor = isHeavy ? 0xa855f7 : 0xf43f5e;
+            const baseColor = isBoss ? 0xffb454 : isHeavy ? 0xa855f7 : 0xf43f5e;
             const mat = new THREE.MeshPhongMaterial({
                 color: baseColor,
                 emissive: isHeavy ? 0x581c87 : 0x881337,
@@ -758,7 +774,8 @@
             group.userData = {
                 hp: maxHp,
                 maxHp: maxHp,
-                points: isHeavy ? 300 : 100,
+                points: isBoss ? 2500 : isHeavy ? 300 : 100,
+                isBoss, hitRadius: radius + 0.5,
                 isHeavy: isHeavy,
                 baseColor: baseColor,
                 coreMesh: coreMesh,
@@ -938,8 +955,8 @@
 
         // --- 爆発パーティクル演出 ---
         function createExplosion(pos, color = 0xf43f5e) {
-            const count = 20;
-            const geo = new THREE.BoxGeometry(0.32, 0.32, 0.32);
+            const count = 32;
+            const geo = new THREE.TetrahedronGeometry(0.23);
             const mat = new THREE.MeshBasicMaterial({ color: color });
 
             for (let i = 0; i < count; i++) {
@@ -1059,9 +1076,8 @@
             boostTrails = [];
             targets.forEach(t => scene.remove(t));
             targets = [];
-            for (let i = 0; i < 10; i++) {
-                spawnTarget();
-            }
+            wave = 1; waveDelay = 0;
+            deployWave();
 
             // 自機位置リセット
             playerState.position.set(0, 4, 18);
@@ -1083,12 +1099,14 @@
 
             document.getElementById('gameover-title').textContent = reasonTitle;
             document.getElementById('gameover-desc').textContent =
-                reasonTitle === 'TIME UP!'
-                    ? 'ミッション完了。次の出撃で記録を更新しよう。'
+                reasonTitle === 'MISSION COMPLETE'
+                    ? '全ウェーブを突破した。作戦成功。'
+                    : reasonTitle === 'TIME UP!' ? '制限時間終了。次の出撃で全ウェーブ突破を目指そう。'
                     : 'シールドが破壊されました！回避とブーストを活用して再挑戦しよう。';
 
             document.getElementById('final-score').textContent = score;
             document.getElementById('final-kills').textContent = killsCount;
+            document.getElementById('final-wave').textContent = wave + ' / ' + WAVE_COUNT;
             document.getElementById('gameover-overlay').classList.remove('hidden');
 
             triggerVibration(500, 0.7, 1.0);
@@ -1294,7 +1312,20 @@
             const deltaSec = 1/60;
             lastFrameTime = Math.max(lastFrameTime + 1000/60, now-1000/60);
 
-            // 制限時間カウントダウン
+            if (paused) { renderer.render(scene, camera); return; }
+            // ウェーブ進行・制限時間
+            if (isGameActive && targets.length === 0) {
+                if (wave === WAVE_COUNT) endGame('MISSION COMPLETE');
+                else {
+                    waveDelay += deltaSec;
+                    if (waveDelay >= 2) {
+                        wave++; waveDelay = 0;
+                        playerHP = Math.min(MAX_PLAYER_HP, playerHP + 15);
+                        updatePlayerHPUI();
+                        deployWave();
+                    }
+                }
+            }
             if (isGameActive) {
                 timeLeft -= deltaSec;
                 const timerDisplay = document.getElementById('timer-display');
@@ -1339,7 +1370,7 @@
                 let hit = false;
                 for (let j = targets.length - 1; j >= 0; j--) {
                     const t = targets[j];
-                    const hitRadius = t.userData.isHeavy ? 2.6 : 2.0;
+                    const hitRadius = t.userData.hitRadius;
                     if (l.position.distanceTo(t.position) < hitRadius) {
                         hit = true;
                         t.userData.hp -= 1;
@@ -1372,7 +1403,7 @@
 
                             scene.remove(t);
                             targets.splice(j, 1);
-                            spawnTarget();
+                            updateWaveHUD();
                         } else {
                             // ヒットダメージ（未撃破）
                             playSound('hit');
@@ -1415,7 +1446,7 @@
                     t.userData.shootTimer--;
                     if (t.userData.shootTimer <= 0) {
                         fireEnemyBullet(t);
-                        const baseInterval = t.userData.isHeavy ? 140 : 190;
+                        const baseInterval = t.userData.isBoss ? 48 : Math.max(65, (t.userData.isHeavy ? 140 : 190) - wave * 12);
                         t.userData.shootTimer = currentTacticMode === 'EVASIVE' ? baseInterval + 45 : baseInterval;
                     }
                 }
