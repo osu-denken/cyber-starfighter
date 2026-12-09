@@ -1,4 +1,4 @@
-const {connectedPads,controllerSources,remotePad,sourcePad,sourceConnected,stages,rankings,addRanking,renameRanking,createResourceManager,applyDamage,updateRescue,resetRescue,createPlayerState,advanceFlight,updatePlayerBoost,readFlightInput,mergeLocalInput,createPlayerLasers,updatePlayerLock,createPlayerMissile}=window.cyberGameModules;
+const {connectedPads,controllerSources,remotePad,sourcePad,sourceConnected,stages,rankings,addRanking,renameRanking,createResourceManager,applyDamage,updateRescue,resetRescue,createPlayerState,advanceFlight,updatePlayerBoost,readFlightInput,mergeLocalInput,createPlayerLasers,updatePlayerLock,createPlayerMissile,updatePlayerCamera}=window.cyberGameModules;
 
         /**
          * 3D Gamepad Tester & Cyber Starfighter
@@ -450,11 +450,11 @@ const {connectedPads,controllerSources,remotePad,sourcePad,sourceConnected,stage
  drawSharedRadar(radarCtx,humanPlayers[0].ship.position,humanPlayers[0].yaw,humanPlayers[1].ship,'#78e9f5');drawSharedRadar(document.getElementById('coop-radar').getContext('2d'),humanPlayers[1].ship?.position,humanPlayers[1].yaw,humanPlayers[0].ship,'#55ddba');
  }
  let splitHudAt=0;
- function renderViews(){if(!coop){renderer.setScissorTest(false);renderer.setViewport(0,0,innerWidth,innerHeight);renderer.render(scene,camera);return;}if(!coopCamera)coopCamera=new THREE.PerspectiveCamera(65,1,.1,1000);const w=Math.floor(innerWidth/2),h=innerHeight;if(camera.aspect!==w/h){camera.aspect=w/h;camera.updateProjectionMatrix();}if(coopCamera.aspect!==(innerWidth-w)/h){coopCamera.aspect=(innerWidth-w)/h;coopCamera.updateProjectionMatrix();}const pos=humanPlayers[1].ship?.position||humanPlayers[0].ship.position;if(!humanPlayers[1].ship){humanPlayers[1].yaw=humanPlayers[0].yaw;humanPlayers[1].pitch=humanPlayers[0].pitch||0;}const offset=new THREE.Vector3(0,2,9).applyAxisAngle(new THREE.Vector3(1,0,0),humanPlayers[1].pitch*.6).applyAxisAngle(new THREE.Vector3(0,1,0),humanPlayers[1].yaw);coopCamera.position.copy(pos).add(offset);coopCamera.lookAt(pos.clone().add(new THREE.Vector3(0,0,-16).applyAxisAngle(new THREE.Vector3(1,0,0),humanPlayers[1].pitch).applyAxisAngle(new THREE.Vector3(0,1,0),humanPlayers[1].yaw)));renderer.setScissorTest(true);renderer.setViewport(0,0,w,h);renderer.setScissor(0,0,w,h);starField.position.copy(camera.position);renderer.render(scene,camera);renderer.setViewport(w,0,innerWidth-w,h);renderer.setScissor(w,0,innerWidth-w,h);starField.position.copy(coopCamera.position);renderer.render(scene,coopCamera);renderer.setScissorTest(false);if(performance.now()-splitHudAt>50){splitHudAt=performance.now();updateSplitHUD();}}
+ function renderViews(){if(!coop){renderer.setScissorTest(false);renderer.setViewport(0,0,innerWidth,innerHeight);renderer.render(scene,camera);return;}if(!coopCamera)coopCamera=new THREE.PerspectiveCamera(65,1,.1,1000);const w=Math.floor(innerWidth/2),h=innerHeight;if(camera.aspect!==w/h){camera.aspect=w/h;camera.updateProjectionMatrix();}if(coopCamera.aspect!==(innerWidth-w)/h){coopCamera.aspect=(innerWidth-w)/h;coopCamera.updateProjectionMatrix();}updatePlayerCamera(coopCamera,humanPlayers[1].ship?humanPlayers[1]:humanPlayers[0],THREE);renderer.setScissorTest(true);renderer.setViewport(0,0,w,h);renderer.setScissor(0,0,w,h);starField.position.copy(camera.position);renderer.render(scene,camera);renderer.setViewport(w,0,innerWidth-w,h);renderer.setScissor(w,0,innerWidth-w,h);starField.position.copy(coopCamera.position);renderer.render(scene,coopCamera);renderer.setScissorTest(false);if(performance.now()-splitHudAt>50){splitHudAt=performance.now();updateSplitHUD();}}
         function updateCoopMissile(gp){const p=humanPlayers[1];updateLock(p);if(p.missileCooldown>0)p.missileCooldown--;if(readFlightInput(gp).missile)fireMissile(p);}
         function reviveP1(hp){humanPlayers[0].hp=hp;humanPlayers[0].rescuePoint=null;humanPlayers[0].rescueTicks=0;humanPlayers[0].position.copy(humanPlayers[1].ship.position).add(new THREE.Vector3(4,1,2));humanPlayers[0].velocity.set(0,0,0);humanPlayers[0].ship.position.copy(humanPlayers[0].position);humanPlayers[0].ship.visible=true;humanPlayers[0].invulnerable=120;updatePlayerHPUI();}
         function updateCoop(){if(!coop||!isGameActive||!humanPlayers[1].ship)return;const gp=sourcePad(coopPads[1]);if(!gp){humanPlayers[1].velocity.set(0,0,0);return;}const input=readFlightInput(gp),p=humanPlayers[1];
-const boost=updatePlayerBoost(p,input.boost,MAX_BOOST).active;
+const boost=updatePlayerBoost(p,input.boost,MAX_BOOST).active;p.boosting=boost;
 const v=new THREE.Vector3(input.x,input.y,input.z);
 if(boost&&Math.abs(v.x)<=.05&&Math.abs(v.y)<=.05&&Math.abs(v.z)<=.05)v.z=-1;
 p.position.copy(p.ship.position);
@@ -1438,7 +1438,7 @@ humanPlayers[1].ship.traverse(o=>{if(o.name==='coop-flame'){o.scale.z=boost?2.2:
             if(demoMode){const r=window.remoteInput;if(r&&performance.now()-r.time<300&&(r.fire||r.boost||r.missile||r.up||r.down||Math.abs(r.x)+Math.abs(r.z)+Math.abs(r.a)+Math.abs(r.b)>.3)){stopDemo();return;}let t=null,d=Infinity;for(const e of targets){const n=e.position.distanceToSquared(humanPlayers[0].position);if(n<d){d=n;t=e;}}if(t){const v=t.position.clone().sub(humanPlayers[0].position);const yaw=Math.atan2(-v.x,-v.z),pitch=Math.atan2(v.y,Math.hypot(v.x,v.z));const error=Math.atan2(Math.sin(yaw-humanPlayers[0].yaw),Math.cos(yaw-humanPlayers[0].yaw));lookX=THREE.MathUtils.clamp(-error/.045,-1,1);lookY=THREE.MathUtils.clamp((humanPlayers[0].pitch-pitch)/.035,-1,1);moveZ=d>400?-0.7:d<100?.6:0;moveX=Math.sin(performance.now()/900)*.5;moveY=THREE.MathUtils.clamp(v.y*.1,-.5,.5);isFiring=Math.abs(error)<.2;isBoosting=false;}}
             updateTraining(moveX,moveZ,moveY,lookX,lookY,isFiring,isBoosting);
             const boostResult=updatePlayerBoost(humanPlayers[0],isBoosting,MAX_BOOST);
-            const activeBoost=boostResult.active;
+            const activeBoost=boostResult.active;humanPlayers[0].boosting=activeBoost;
             if(activeBoost&&Math.abs(moveX)<=.05&&Math.abs(moveY)<=.05&&Math.abs(moveZ)<=.05)moveZ=-1;
             if(boostResult.overheated)showToast('BOOSTER OVERHEAT! チャージ中...', 'bg-rose-500 text-white');
             updateBoostUI();
@@ -1470,25 +1470,7 @@ humanPlayers[1].ship.traverse(o=>{if(o.name==='coop-flame'){o.scale.z=boost?2.2:
             }
 
             // カメラ追従（戦闘機の少し後ろ上から見下ろすTPS視点、ブースト時はFOVも広がってスピード感UP）
-            const targetFov = activeBoost ? 78 : 65;
-            if (Math.abs(camera.fov - targetFov) > 0.1) {
-                camera.fov = THREE.MathUtils.lerp(camera.fov, targetFov, 0.15);
-                camera.updateProjectionMatrix();
-            }
-
-            const camDistZ = activeBoost ? 7.8 : 6.4;
-            const camOffset = new THREE.Vector3(0, 2.0, camDistZ);
-            camOffset.applyAxisAngle(new THREE.Vector3(1, 0, 0), humanPlayers[0].pitch * 0.6);
-            camOffset.applyAxisAngle(new THREE.Vector3(0, 1, 0), humanPlayers[0].yaw);
-            
-            const desiredCamPos = humanPlayers[0].ship.position.clone().add(camOffset);
-            camera.position.lerp(desiredCamPos, 0.2);
-
-            const lookTarget = new THREE.Vector3(0, 0, -16);
-            lookTarget.applyAxisAngle(new THREE.Vector3(1, 0, 0), humanPlayers[0].pitch);
-            lookTarget.applyAxisAngle(new THREE.Vector3(0, 1, 0), humanPlayers[0].yaw);
-            lookTarget.add(humanPlayers[0].ship.position);
-            camera.lookAt(lookTarget);
+            updatePlayerCamera(camera,humanPlayers[0],THREE);
         }
 
         // 機首基準の水平レーダー。円周は探知範囲外の方向を示す。

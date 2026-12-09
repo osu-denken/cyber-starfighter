@@ -104,3 +104,17 @@ export function createPlayerMissile(player, targets, THREE) {
     m.userData={velocity:playerForward(player,THREE).multiplyScalar(1.3),life:150,target:player.lockedTarget,damage:4,owner:player.id};
     return m;
 }
+
+export function updatePlayerCamera(camera, player, THREE) {
+    if(!camera||!player.ship)return;
+    const boost=!!player.boosting, targetFov=boost?78:65;
+    if(Math.abs(camera.fov-targetFov)>.1){
+        camera.fov+=(targetFov-camera.fov)*.15;
+        camera.updateProjectionMatrix();
+    }
+    const offset=new THREE.Vector3(0,2,boost?7.8:6.4)
+        .applyAxisAngle(new THREE.Vector3(1,0,0),player.pitch*.6)
+        .applyAxisAngle(new THREE.Vector3(0,1,0),player.yaw);
+    camera.position.lerp(player.ship.position.clone().add(offset),.2);
+    camera.lookAt(player.ship.position.clone().add(playerForward(player,THREE).multiplyScalar(16)));
+}
