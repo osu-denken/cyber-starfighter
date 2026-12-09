@@ -1,4 +1,4 @@
-const {connectedPads,controllerSources,remotePad,sourcePad,sourceConnected,stages,rankings,addRanking,renameRanking,createResourceManager,applyDamage,updateRescue,resetRescue,createPlayerState,advanceFlight,updatePlayerBoost,readFlightInput,mergeLocalInput,createPlayerLasers,updatePlayerLock,createPlayerMissile,updatePlayerCamera}=window.cyberGameModules;
+const {connectedPads,controllerSources,remotePad,sourcePad,sourceConnected,stages,rankings,addRanking,renameRanking,createResourceManager,applyDamage,updateRescue,resetRescue,createPlayerState,advanceFlight,updatePlayerBoost,readFlightInput,mergeLocalInput,createPlayerLasers,updatePlayerLock,createPlayerMissile,updatePlayerCamera,clonePlayerShip,attachPlayerShip,detachPlayerShip}=window.cyberGameModules;
 
         /**
          * 3D Gamepad Tester & Cyber Starfighter
@@ -435,8 +435,14 @@ const {connectedPads,controllerSources,remotePad,sourcePad,sourceConnected,stage
 
         // --- Three.js 3D空間のセットアップ ---
         let arenaDecor, starField,coop=false,coopCamera=null,coopPads=[];
-        function spawnCoop(){if(!coop||humanPlayers[1].ship||humanPlayers[1].hp<=0)return;humanPlayers[1].velocity=new THREE.Vector3();humanPlayers[1].ship=humanPlayers[0].ship.clone(true);humanPlayers[1].ship.visible=true;humanPlayers[1].ship.position.set(0,0,0);humanPlayers[1].ship.rotation.set(0,0,0);humanPlayers[1].ship.scale.set(1,1,1);const originals=new Map();humanPlayers[1].ship.traverse(o=>{if(o.isLight){o.color.setHex(0x55ddba);o.intensity=1.8;}if(!o.isMesh)return;o.geometry=o.geometry.clone();const old=o.material;if(!originals.has(old)){const m=old.clone();if(m.color&&[0x38bdf8,0x62f5ff,0x0284c7].includes(m.color.getHex()))m.color.setHex(0x55ddba);if(m.emissive&&m.emissive.getHex()!==0)m.emissive.setHex(0x087e68);if(m.specular&&m.specular.getHex()===0x38bdf8)m.specular.setHex(0x55ddba);originals.set(old,m);}o.material=originals.get(old);if(o.geometry.type==='SphereGeometry'&&o.material.wireframe){o.material.opacity=0;o.name='coop-shield';}if(o.geometry.type==='ConeGeometry'&&o.material.transparent&&o.material.type==='MeshBasicMaterial'){o.name='coop-flame';o.scale.set(1,1,1);o.material.opacity=.85;}});humanPlayers[1].ship.position.copy(humanPlayers[0].ship.position).add(new THREE.Vector3(-4,1.5,2));scene.add(humanPlayers[1].ship);}
-        function removeCoop(){if(humanPlayers[1].ship){retireObject(humanPlayers[1].ship);humanPlayers[1].ship=null;}}
+        function spawnCoop(){
+            const player=humanPlayers[1],leader=humanPlayers[0];
+            if(!coop||player.ship||player.hp<=0||!leader.ship)return;
+            const position=leader.ship.position.clone().add(new THREE.Vector3(-4,1.5,2));
+            attachPlayerShip(player,clonePlayerShip(leader.ship,0x55ddba),position);
+            scene.add(player.ship);
+        }
+        function removeCoop(){detachPlayerShip(humanPlayers[1],retireObject);}
         let combatStats=Array.from({length:3},()=>({kills:0,damage:0,rescues:0}));
         
         function damageCoop(amount){damageHuman(1,amount);}

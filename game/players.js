@@ -118,3 +118,43 @@ export function updatePlayerCamera(camera, player, THREE) {
     camera.position.lerp(player.ship.position.clone().add(offset),.2);
     camera.lookAt(player.ship.position.clone().add(playerForward(player,THREE).multiplyScalar(16)));
 }
+
+export function clonePlayerShip(template, accent) {
+    const ship=template.clone(true),materials=new Map();
+    const cloneMaterial=old=>{
+        if(!materials.has(old)){
+            const m=old.clone();
+            if(m.color&&[0x38bdf8,0x62f5ff,0x0284c7].includes(m.color.getHex()))m.color.setHex(accent);
+            if(m.emissive&&m.emissive.getHex()!==0)m.emissive.setHex(0x087e68);
+            if(m.specular&&m.specular.getHex()===0x38bdf8)m.specular.setHex(accent);
+            materials.set(old,m);
+        }
+        return materials.get(old);
+    };
+    ship.traverse(o=>{
+        if(o.isLight){o.color.setHex(accent);o.intensity=1.8;}
+        if(!o.isMesh)return;
+        o.geometry=o.geometry.clone();
+        o.material=Array.isArray(o.material)?o.material.map(cloneMaterial):cloneMaterial(o.material);
+        if(o.geometry.type==='SphereGeometry'&&o.material.wireframe){o.material.opacity=0;o.name='coop-shield';}
+        if(o.geometry.type==='ConeGeometry'&&o.material.transparent&&o.material.type==='MeshBasicMaterial'){o.name='coop-flame';o.scale.set(1,1,1);o.material.opacity=.85;}
+    });
+    return ship;
+}
+export function attachPlayerShip(player, ship, position) {
+    player.ship=ship;
+    player.position.copy(position);
+    player.velocity.set(0,0,0);
+    player.yaw=0;player.pitch=0;player.boosting=false;
+    ship.visible=true;
+    ship.position.copy(position);
+    ship.rotation.set(0,0,0);
+    ship.scale.set(1,1,1);
+}
+export function detachPlayerShip(player, retire) {
+    if(!player.ship)return;
+    retire(player.ship);
+    player.ship=null;
+    player.lockedTarget=null;
+    player.boosting=false;
+}
