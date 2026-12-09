@@ -72,3 +72,30 @@
 #route-progress{display:none!important}
 
 .title-utility{display:grid;grid-template-columns:minmax(0,1fr) minmax(0,1fr);gap:8px;width:100%}.title-utility button{width:100%;min-width:0;margin:0}.title-utility #coop-start[aria-pressed=true]{border-color:#55ddba;color:#b4ffe9;background:#174a4066}
+
+/* Cyber glass: preserve the existing cyan, navy, violet and mint palette. */
+:root{--glass-surface:linear-gradient(155deg,#b5eaff1c 0%,#25465e55 30%,#08132199 75%,#79d7ec14);--glass-edge:#a5d8f04d;--glass-light:inset 0 1px 0 #e5faff55,inset 0 -1px 0 #78e9f51c,0 5px 18px #0003}
+button,.overlay button{background:var(--glass-surface);border:1px solid var(--glass-edge);border-radius:12px;box-shadow:var(--glass-light);color:#eaf3ff;backdrop-filter:blur(12px) saturate(135%);transition:background .15s,border-color .15s,box-shadow .15s,transform .15s}
+.overlay button.primary{background:linear-gradient(150deg,#b5f7ff77,#38bdf866 38%,#174c7199 85%);border:1px solid #b5f7ff99;color:#effcff;box-shadow:inset 0 1px 0 #fff9,inset 0 -1px 0 #78e9f544,0 4px 24px #38bdf82b}
+button:not(:disabled):hover,.overlay button:not(:disabled):hover,.overlay .pad-selected{border-color:#b5f7ffcc;box-shadow:inset 0 1px 0 #fff8,0 0 18px #67e8f933;background-color:#78e9f522}
+button:not(:disabled):active{transform:scale(.98)}
+button:disabled,.overlay button:disabled{opacity:.4;cursor:default}
+#open-settings{background:var(--glass-surface)}
+.overlay:not(#start-overlay){background:#03071188;backdrop-filter:blur(7px)}
+.overlay:not(#start-overlay) main{background:linear-gradient(145deg,#203b50b8,#081321d9 75%);border:1px solid #a5d8f04d;border-radius:20px;box-shadow:inset 0 1px 0 #d8f4ff55,0 20px 60px #0006;backdrop-filter:blur(16px) saturate(125%)}
+#start-overlay{background:linear-gradient(90deg,#030711bd,#03071144 65%,#03071166);backdrop-filter:none}
+#start-overlay main,#title-ranking{background:none;border:0;box-shadow:none;backdrop-filter:none}
+#start-overlay h1{color:#e6faff;text-shadow:0 0 26px #62e8ff33,0 4px 12px #0008}
+.overlay select,.overlay textarea,.overlay input:not([type=checkbox]){color:#eaf3ff;background:#08132199;border:1px solid #a5d8f04d;border-radius:9px;padding:9px;max-width:100%}
+.overlay select option{background:#102438;color:#eaf3ff}
+#title-ranking select{background:transparent;border:0;border-bottom:1px solid #8cb9d04d;border-radius:0}
+.track,.meters .track{border-radius:8px;background:#08132199;box-shadow:inset 0 1px 3px #0007}
+.track i{border-radius:8px;box-shadow:inset 0 1px 0 #ffffff55}
+.playing .combat-radar,.playing.coop #coop-panel,#training-hud,#mission-radio,#route-objective,#toast-msg{background:linear-gradient(145deg,#25465e77,#081321b8);border:1px solid #a5d8f04d;border-radius:12px;box-shadow:inset 0 1px 0 #d8f4ff33,0 4px 14px #0003}
+#mission-radio{border-left:2px solid #b8a2ff}#route-objective,#training-hud{border-left:2px solid #78e9f5}
+.unit-label,.split-name{border-radius:5px;background:#081321b0;box-shadow:inset 0 1px 0 #ffffff22}
+.stick,.actions button{background:var(--glass-surface);border:1px solid var(--glass-edge);box-shadow:var(--glass-light)}
+/* Avoid live backdrop sampling on frequently updated combat HUD. */
+.playing .combat-radar,.playing #training-hud,.playing #mission-radio,.playing #route-objective,.playing .touch button{backdrop-filter:none}
+@media(prefers-reduced-motion:reduce){button,.overlay button{transition:none}button:not(:disabled):active{transform:none}}
+@supports not (backdrop-filter:blur(1px)){.overlay button,button{background-color:#102438b8}.overlay:not(#start-overlay) main{background-color:#081321}}
