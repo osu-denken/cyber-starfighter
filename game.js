@@ -59,98 +59,92 @@
 
         // --- Transformers.js ローカルAI副官システム ---
         let aiClassifier = null;
-        let isAiEnabled = false;
+        let isAiEnabled = localStorage.getItem('cyber-ai-enabled') !== 'false';
         let isAiLoading = false;
         let isAiThinking = false;
         let currentTacticMode = 'BALANCED'; // 'AGGRESSIVE' | 'EVASIVE' | 'FINAL_RUSH' | 'BALANCED'
         let lastAiEvalTime = 0;
 
+        // 僚機は標準で有効。推論モデルを読み込む前もルールベースで援護する。
         async function initLocalAI() {
-            if (isAiLoading) return;
-            if (aiClassifier) {
-                isAiEnabled = !isAiEnabled;
-                updateAiToggleButton();
-                return;
-            }
-            if (!window.TransformersLib) {
-                showToast('Transformers.js ライブラリを読み込み中です...', 'bg-amber-400 text-slate-950');
-                return;
-            }
-
+            if (isAiLoading || aiClassifier || !window.TransformersLib) return;
             isAiLoading = true;
-            const btn = document.getElementById('btn-toggle-ai');
-            const dot = document.getElementById('ai-status-dot');
-            const badge = document.getElementById('ai-tactic-badge');
-            const advice = document.getElementById('ai-advice-text');
-            const progWrap = document.getElementById('ai-progress-wrap');
-            const progBar = document.getElementById('ai-progress-bar');
-
-            btn.textContent = '読込中...';
-            btn.disabled = true;
-            dot.className = 'w-2.5 h-2.5 rounded-full bg-amber-400 animate-ping';
-            badge.textContent = 'LOADING MODEL IN BROWSER...';
-            advice.textContent = '初回のみ軽量推論モデル(MobileBERT)をブラウザキャッシュへ保存します...';
-            progWrap.classList.remove('hidden');
+            const progressWrap = document.getElementById('ai-progress-wrap');
+            const progressBar = document.getElementById('ai-progress-bar');
+            progressWrap.classList.remove('hidden');
+            document.getElementById('btn-retry-ai').hidden = true;
+            updateAiToggleButton();
 
             try {
-                // ブラウザ内でゼロショット分類パイプラインを構築
                 aiClassifier = await window.TransformersLib.pipeline(
                     'zero-shot-classification',
                     'Xenova/mobilebert-uncased-mnli',
                     {
-                        progress_callback: (info) => {
-                            if (info.status === 'progress' && info.progress) {
-                                progBar.style.width = `${Math.round(info.progress)}%`;
+                        progress_callback: info => {
+                            if (info.status === 'progress' && Number.isFinite(info.progress)) {
+                                progressBar.style.width = `${Math.round(info.progress)}%`;
                             }
                         }
                     }
                 );
-
                 isAiLoading = false;
-                isAiEnabled = true;
-                btn.disabled = false;
-                progWrap.classList.add('hidden');
+                progressWrap.classList.add('hidden');
                 updateAiToggleButton();
-                showToast('ローカルAI副官がオンラインになりました！', 'bg-purple-400 text-slate-950');
-                evaluateTacticsWithAI(true);
+                if (isAiEnabled) evaluateTacticsWithAI(true);
             } catch (err) {
-                console.error('Transformers.js init error:', err);
+                console.warn('Transformers.js model unavailable; continuing with fallback tactics:', err);
                 isAiLoading = false;
-                btn.disabled = false;
-                btn.textContent = '再試行';
-                dot.className = 'w-2.5 h-2.5 rounded-full bg-rose-500';
-                badge.textContent = 'AI LOAD ERROR';
-                advice.textContent = 'モデルの読み込みに失敗しました。通信環境を確認してください。';
-                progWrap.classList.add('hidden');
+                progressWrap.classList.add('hidden');
+                document.getElementById('btn-retry-ai').hidden = false;
+                updateAiToggleButton();
+                document.getElementById('ai-advice-text').textContent =
+                    '推論モデルの取得に失敗したため、ルールベースの戦術AIで援護中。';
             }
         }
 
         function updateAiToggleButton() {
-            const btn = document.getElementById('btn-toggle-ai');
-            const dot = document.getElementById('ai-status-dot');
+            const button = document.getElementById('btn-toggle-ai');
             const badge = document.getElementById('ai-tactic-badge');
+            const advice = document.getElementById('ai-advice-text');
+            const intro = document.getElementById('wingman-status');
+            const indicator = document.querySelector('.wingman-dot');
+            button.textContent = isAiEnabled ? 'ON' : 'OFF';
+            button.setAttribute('aria-pressed', String(isAiEnabled));
+            indicator.classList.toggle('inactive', !isAiEnabled);
+            document.getElementById('ai-status-dot').classList.toggle('inactive', !isAiEnabled);
+
             if (isAiEnabled) {
-                btn.textContent = 'AI: ON';
-                btn.className = 'bg-emerald-600 hover:bg-emerald-500 active:scale-95 transition border border-emerald-400 rounded-lg px-2.5 py-1 text-[10px] font-bold text-white cursor-pointer';
-                dot.className = 'w-2.5 h-2.5 rounded-full bg-emerald-400 shadow-[0_0_8px_#34d399]';
                 spawnAiWingman();
+                const state = aiClassifier ? 'ローカルAI稼働中'
+                    : isAiLoading ? 'モデル準備中・僚機は援護中'
+                    : '戦術AIで援護中';
+                intro.textContent = 'AI僚機：' + state;
+                badge.textContent = state;
+                advice.textContent = aiClassifier
+                    ? 'ブラウザ内の推論モデルが戦況に応じて行動する。'
+                    : 'モデル準備中もルールベースで援護する。';
             } else {
-                btn.textContent = 'AI: OFF';
-                btn.className = 'bg-slate-700 hover:bg-slate-600 active:scale-95 transition border border-slate-500 rounded-lg px-2.5 py-1 text-[10px] font-bold text-slate-200 cursor-pointer';
-                dot.className = 'w-2.5 h-2.5 rounded-full bg-slate-500';
-                badge.textContent = 'AI PAUSED';
-                currentTacticMode = 'BALANCED';
+                intro.textContent = 'AI僚機：OFF';
+                badge.textContent = '僚機は待機中';
+                advice.textContent = 'ONにすると僚機が援護する。';
                 removeAiWingman();
             }
         }
 
+        window.initLocalAI = initLocalAI;
+
         async function evaluateTacticsWithAI(force = false) {
-            if (!isAiEnabled || !aiClassifier || isAiThinking) return;
+            if (!isAiEnabled || isAiThinking) return;
             const now = performance.now();
             if (!force && now - lastAiEvalTime < 4500) return; // 4.5秒ごとに戦況判断
 
-            isAiThinking = true;
             lastAiEvalTime = now;
+            if (!aiClassifier) {
+                currentTacticMode = playerHP < 45 ? 'EVASIVE'
+                    : timeLeft < 15 ? 'FINAL_RUSH' : 'AGGRESSIVE';
+                return;
+            }
+            isAiThinking = true;
 
             const badge = document.getElementById('ai-tactic-badge');
             const advice = document.getElementById('ai-advice-text');
@@ -1588,7 +1582,10 @@
 
         // UIボタンアクション
         document.getElementById('btn-toggle-ai').addEventListener('click', () => {
-            if (window.TransformersLib) initLocalAI();
+            isAiEnabled = !isAiEnabled;
+            localStorage.setItem('cyber-ai-enabled', String(isAiEnabled));
+            updateAiToggleButton();
+            if (isAiEnabled && !aiClassifier && !isAiLoading) window.loadAiModel?.();
         });
         document.getElementById('btn-start-game').addEventListener('click', startNewGame);
         document.getElementById('btn-play-again').addEventListener('click', startNewGame);
@@ -1598,6 +1595,7 @@
         function boot() {
             initThree();
             playerDrone.position.copy(playerState.position);
+            updateAiToggleButton();
             camera.position.set(0,6,25); camera.lookAt(0,4,2);
             lastFrameTime = performance.now();
             requestAnimationFrame(animate);
