@@ -57,13 +57,13 @@
         function damageWingman(){if(!aiWingman||wingmanInvulnerable>0)return;wingmanHP=Math.max(0,wingmanHP-15);wingmanInvulnerable=45;createExplosion(aiWingman.position,0xb8a2ff);if(!wingmanHP){removeAiWingman();radio('僚機が撃墜された。次のエリアで復帰する。',false);}else if(wingmanHP<=30)radio('損傷が大きい。回避を優先する。');}
         let radioUntil=0;
         let radioGeneration=null;
-        function radio(message,generate=true){
+        function radio(message,generate=true,generatedOnly=false){
             const el=document.getElementById('mission-radio'),seq=++radioSequence;
             const show=(line,kind='定型文')=>{if(!isGameActive)return;el.dataset.source=kind;el.textContent=(isAiEnabled&&wingmanHP>0?'AI：':'管制：')+line;el.hidden=false;radioUntil=performance.now()+10000;};
             if(!demoMode&&localStorage.getItem('cyber-dialogue')==='true'&&isAiEnabled&&generate&&wingmanHP>0&&window.generateDialogue&&window.dialogueAvailable?.()&&!radioGeneration){
                 const token={};radioGeneration=token;
-                window.generateDialogue('状況: '+message+'。自機HP '+playerHP+'、僚機HP '+wingmanHP+'、残敵 '+targets.length+'、戦術 '+currentTacticMode).then(line=>{if(radioGeneration!==token)return;if(line)show(line,'AI生成');else if(seq===radioSequence)show(message);}).catch(()=>{if(radioGeneration===token&&seq===radioSequence)show(message);}).finally(()=>{if(radioGeneration===token)radioGeneration=null;});
-            }else show(message);
+                window.generateDialogue('状況: '+message+'。自機HP '+playerHP+'、僚機HP '+wingmanHP+'、残敵 '+targets.length+'、戦術 '+currentTacticMode).then(line=>{if(radioGeneration!==token)return;if(line)show(line,'AI生成');else if(!generatedOnly&&seq===radioSequence)show(message);}).catch(()=>{if(!generatedOnly&&radioGeneration===token&&seq===radioSequence)show(message);}).finally(()=>{if(radioGeneration===token)radioGeneration=null;});
+            }else if(!generatedOnly)show(message);
         }
         function addStructure(p,kind){
             const group=new THREE.Group();group.position.copy(p);routeWorld.add(group);
@@ -1318,7 +1318,7 @@
         document.getElementById('ranking-export').onclick=()=>{const quote=v=>'"'+String(v).replace(/^[=+@\-\t\r]/,"'        function startNewGame() {").replaceAll('"','""')+'"';const rows=[['mode','rank','name','score','kills']];for(const [mode,list] of Object.entries(rankings()))list.forEach((r,i)=>rows.push([mode,i+1,r.name||'ゲスト',r.score,r.kills]));const url=URL.createObjectURL(new Blob(['\uFEFF'+rows.map(r=>r.map(quote).join(',')).join('\r\n')],{type:'text/csv;charset=utf-8'}));const a=document.createElement('a');a.href=url;a.download='cyber-starfighter-ranking.csv';a.click();setTimeout(()=>URL.revokeObjectURL(url),1000);};
         document.getElementById('ranking-reset').onclick=()=>{if(confirm('全ランキングと最高スコアを初期化する？')){localStorage.removeItem('cyber-rankings');localStorage.removeItem('cyber-best');stages.forEach((_,i)=>localStorage.removeItem('cyber-stage-best-'+i));}};
         function startNewGame() {
-            noteActivity();exhibitionElapsed=0;
+            noteActivity();exhibitionElapsed=0;reactionAt=performance.now();reactionHP=100;reactionKills=0;reactionBoost=100;reactionIdle=false;
             if(!demoMode)initAudio();
             clearRouteWorld();routeIndex=0;routeFighting=false;arenaDecor.visible=gameMode==='challenge';
             document.getElementById('mission-radio').hidden=true;
@@ -1706,7 +1706,23 @@
             for(let i=0;i<steps;i++)simulate(now);
             releaseRetired();renderer.render(scene,camera);
         }
+        let reactionAt=0,reactionHP=100,reactionKills=0,reactionBoost=100,reactionIdle=false;
+        function observePlayer(now){
+            if(!isGameActive||demoMode||trainingStep>=0||!isAiEnabled||!aiWingman||wingmanHP<=0)return;
+            if(localStorage.getItem('cyber-dialogue')!=='true'||!window.dialogueAvailable?.()||radioGeneration||now-reactionAt<18000)return;
+            let event='';
+            if(playerHP<=30&&reactionHP>30)event='自機のシールドが危険な水準まで低下した。回避を促す。';
+            else if(playerHP-reactionHP>=15)event='自機のシールドが回復した。';
+            else if(killsCount-reactionKills>=2)event='プレイヤーが敵機を複数撃破した。健闘を称える。';
+            else if(reactionBoost-boostEnergy>=35)event='プレイヤーがブーストを多用している。';
+            else if(aiWingman.position.distanceTo(playerState.position)>45)event='自機と僚機の距離が開いている。合流を促す。';
+            else if(!reactionIdle&&now-lastActivity>15000){event='プレイヤーからしばらく操作入力がない。様子を尋ねる。';reactionIdle=true;}
+            if(now-lastActivity<2000)reactionIdle=false;
+            if(event){reactionAt=now;reactionHP=playerHP;reactionKills=killsCount;reactionBoost=boostEnergy;radio(event,true,true);}
+            else{reactionHP=Math.max(reactionHP,playerHP);reactionBoost=Math.max(reactionBoost,boostEnergy);}
+        }
         function simulate(now){
+            observePlayer(now);
             const deltaSec=1/60;
             if(wingmanInvulnerable>0)wingmanInvulnerable--;
             if(exhibitionToggle.checked&&isGameActive&&trainingStep<0&&gameMode==='stage'){exhibitionElapsed+=deltaSec;if(exhibitionElapsed>=300){endGame('TIME UP!');return;}}
