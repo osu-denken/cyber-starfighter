@@ -86,6 +86,8 @@
                 for(let i=0;i<8;i++){const a=i*Math.PI/4;part(new THREE.BoxGeometry(3,3,14),light,Math.cos(a)*20,Math.sin(a)*20,-28);}
             }
         }
+        let hazardNext=0;
+        function updateStageHazards(now){if(!isGameActive||gameMode!=='stage'||trainingStep>=0||!routeWorld)return;let danger=false;for(const o of routeWorld.children){if(!o.userData.hazard)continue;o.rotation.z=now*.0005;const d=playerState.position.distanceTo(o.position);if(d<o.userData.hazard){danger=true;if(now>hazardNext){hazardNext=now+1200;damagePlayer(6);}}}document.getElementById('hazard-warning').hidden=!danger;}
         function resolveRouteCollision(){
             if(!routeWorld||gameMode!=='stage'||trainingStep>=0)return;
             for(const rock of routeWorld.children){
@@ -131,6 +133,7 @@
                     rock.position.copy(p).add(new THREE.Vector3(Math.cos(angle)*(24+j%3*10),Math.sin(angle)*25,(j-(i===1?15:2))*7));rock.rotation.set(j,i,j*.7);rock.userData.collisionRadius=3+(j%4)*2;routeWorld.add(rock);
                 }
             }
+            if(stageIndex>0){for(let i=0;i<3;i++){const p=routePoints[i].clone().lerp(routePoints[i+1],.5).add(new THREE.Vector3(i%2?8:-8,0,0));const field=new THREE.Mesh(new THREE.SphereGeometry(13,16,12),new THREE.MeshBasicMaterial({color:stageIndex===1?0xff7040:0xb48aff,wireframe:true,transparent:true,opacity:.22}));field.position.copy(p);field.userData.hazard=13;routeWorld.add(field);}}
             const station=new THREE.Mesh(new THREE.TorusGeometry(24,2,8,48),new THREE.MeshPhongMaterial({color:0x3b536c,emissive:0x17394c}));station.position.copy(routePoints[3]).add(new THREE.Vector3(0,0,-30));routeWorld.add(station);
         }
         function updateRouteHUD(){
@@ -402,6 +405,8 @@
             }
         }
 
+        let musicSynth=null,musicNext=0,musicBeat=0;
+        function updateMusic(now){if(!audioInitialized||!isGameActive||demoMode||document.hidden||localStorage.getItem('cyber-music')==='false'||now<musicNext)return;try{if(!musicSynth){musicSynth=new Tone.Synth({oscillator:{type:'triangle'},envelope:{attack:.025,decay:.15,sustain:.12,release:.15}}).toDestination();musicSynth.volume.value=-25;}const boss=targets.some(t=>t.userData.isBoss);const notes=boss?['D3','D3','F3','D3','Eb3','D3','A2','C3']:['A3','E3','G3','E3','C4','E3','G3','B3'];musicSynth.triggerAttackRelease(notes[musicBeat++%notes.length],boss?.13:.22);musicNext=now+(boss?180:330);}catch{musicNext=now+1000;}}
         function playSound(type) {
             if(demoMode)return;
             if (!audioInitialized) return;
@@ -867,13 +872,14 @@
         // --- 破壊ターゲット生成（HPゲージ・射撃タイマー付き） ---
         function spawnTarget(isBoss = false) {
             const isHeavy = isBoss || Math.random() < Math.min(0.65, 0.15 + wave * 0.08); // 30%の確率で高耐久ヘビーターゲット
-            const maxHp = isBoss ? (gameMode==='stage'?[36,48,60][stageIndex]:36) : isHeavy ? 5 + Math.floor(wave / 2) : 3;
-            const radius = isBoss ? 5 : isHeavy ? 2.1 : 1.5;
+            const interceptor=!isBoss&&!isHeavy&&trainingStep<0&&Math.random()<.35;
+            const maxHp = isBoss ? (gameMode==='stage'?[36,48,60][stageIndex]:36) : isHeavy ? 5 + Math.floor(wave / 2) : interceptor?2:3;
+            const radius = isBoss ? 5 : isHeavy ? 2.1 : interceptor?1.2:1.5;
 
             const group = new THREE.Group();
 
             // 機体は機首を -Z に向ける。HPバーは機体と独立させる。
-            const baseColor = isBoss ? 0xffb454 : isHeavy ? 0xa855f7 : 0xf43f5e;
+            const baseColor = isBoss ? 0xffb454 : isHeavy ? 0xa855f7 : interceptor?0x60e6bc:0xf43f5e;
             const hull = new THREE.Group();
             group.add(hull);
             const mat = new THREE.MeshPhongMaterial({color:0x293548, emissive:baseColor, emissiveIntensity:0.22, shininess:100});
@@ -931,9 +937,9 @@
             group.userData = {
                 hp: maxHp,
                 maxHp: maxHp,
-                points: isBoss ? 2500 : isHeavy ? 300 : 100,
+                points: isBoss ? 2500 : isHeavy ? 300 : interceptor?150:100,
                 isBoss, hitRadius: radius + 0.5,
-                isHeavy: isHeavy,
+                isHeavy: isHeavy, interceptor,
                 baseColor: baseColor,
                 coreMesh: coreMesh,
                 hull, radius,
@@ -1323,7 +1329,7 @@
         document.getElementById('ranking-export').onclick=()=>{const quote=v=>'"'+String(v).replace(/^[=+@\-\t\r]/,"'        function startNewGame() {").replaceAll('"','""')+'"';const rows=[['mode','rank','name','score','kills']];for(const [mode,list] of Object.entries(rankings()))list.forEach((r,i)=>rows.push([mode,i+1,r.name||'ゲスト',r.score,r.kills]));const url=URL.createObjectURL(new Blob(['\uFEFF'+rows.map(r=>r.map(quote).join(',')).join('\r\n')],{type:'text/csv;charset=utf-8'}));const a=document.createElement('a');a.href=url;a.download='cyber-starfighter-ranking.csv';a.click();setTimeout(()=>URL.revokeObjectURL(url),1000);};
         document.getElementById('ranking-reset').onclick=()=>{if(confirm('全ランキングと最高スコアを初期化する？')){localStorage.removeItem('cyber-rankings');localStorage.removeItem('cyber-best');stages.forEach((_,i)=>localStorage.removeItem('cyber-stage-best-'+i));}};
         function startNewGame() {
-            noteActivity();exhibitionElapsed=0;comboCount=0;comboUntil=0;updateCombo();reactionAt=performance.now();reactionHP=100;reactionKills=0;reactionBoost=100;reactionIdle=false;
+            noteActivity();exhibitionElapsed=0;hazardNext=0;musicBeat=0;musicNext=0;document.getElementById('hazard-warning').hidden=true;comboCount=0;comboUntil=0;updateCombo();reactionAt=performance.now();reactionHP=100;reactionKills=0;reactionBoost=100;reactionIdle=false;
             if(!demoMode)initAudio();
             clearRouteWorld();routeIndex=0;routeFighting=false;arenaDecor.visible=gameMode==='challenge';
             document.getElementById('mission-radio').hidden=true;
@@ -1689,7 +1695,7 @@
                 ctx.fillStyle=color;ctx.beginPath();ctx.arc(center+radarPoint.x*scale,center+radarPoint.z*scale,size,0,Math.PI*2);ctx.fill();
             }
             if(gameMode==='stage'&&trainingStep<0&&!routeFighting)dot({position:routePoints[routeIndex]},'#ffffff',5);
-            targets.forEach(t=>dot(t,t.userData.isBoss?'#ffbd67':'#ff647f',t.userData.isBoss?5:3));
+            targets.forEach(t=>dot(t,t.userData.isBoss?'#ffbd67':t.userData.interceptor?'#60e6bc':'#ff647f',t.userData.isBoss?5:3));
             dropItems.forEach(d=>dot(d,d.userData.type==='heal'?'#60e6bc':d.userData.type==='boost'?'#67c9ff':'#facc15',2.5));
             if(aiWingman&&isAiEnabled)dot(aiWingman,'#b8a2ff',3);
             ctx.fillStyle='#b5f7ff';ctx.beginPath();ctx.moveTo(80,74);ctx.lineTo(76,85);ctx.lineTo(84,85);ctx.closePath();ctx.fill();
@@ -1731,7 +1737,7 @@
             else{reactionHP=Math.max(reactionHP,playerHP);reactionBoost=Math.max(reactionBoost,boostEnergy);}
         }
         function simulate(now){
-            observePlayer(now);
+            observePlayer(now);updateMusic(now);updateStageHazards(now);
             if(comboCount&&now>comboUntil){comboCount=0;updateCombo();}
             const deltaSec=1/60;
             if(wingmanInvulnerable>0)wingmanInvulnerable--;
@@ -1860,8 +1866,8 @@
                     const offset = playerDrone.position.clone().sub(t.position);
                     const distance = offset.length();
                     const direction = offset.normalize();
-                    const preferred = data.isBoss ? 34 : data.isHeavy ? 24 : 15;
-                    const speed = data.isBoss ? .10 : data.isHeavy ? .15 : .23;
+                    const preferred = data.isBoss ? 34 : data.isHeavy ? 24 : data.interceptor?9:15;
+                    const speed = data.isBoss ? .10 : data.isHeavy ? .15 : data.interceptor?.38:.23;
                     const tangent = new THREE.Vector3(-direction.z,0,direction.x);
                     t.position.addScaledVector(direction, Math.max(-1,Math.min(1,(distance-preferred)/8))*speed);
                     t.position.addScaledVector(tangent, speed*.65*Math.sin(timeSec*.6+data.floatOffset));
@@ -1900,8 +1906,8 @@
                             data.coreMesh.material.emissiveIntensity=.22;
                             data.shootTimer=(pattern===0?100:pattern===1?135:160)-(enraged?20:0);
                         }else{
-                            fireEnemyBullet(t);
-                            const baseInterval=Math.max(65,(data.isHeavy?140:190)-wave*12);
+                            fireEnemyBullet(t,0,data.interceptor?1.15:1,data.interceptor?10:20);
+                            const baseInterval=Math.max(65,(data.isHeavy?140:data.interceptor?115:190)-wave*12);
                             data.shootTimer=currentTacticMode==='EVASIVE'?baseInterval+45:baseInterval;
                         }
                     }
