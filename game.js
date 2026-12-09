@@ -729,24 +729,38 @@
 
             const group = new THREE.Group();
 
-            // コア本体
-            const geo = isHeavy ? new THREE.DodecahedronGeometry(radius, 0) : new THREE.OctahedronGeometry(radius, 0);
+            // 機体は機首を -Z に向ける。HPバーは機体と独立させる。
             const baseColor = isBoss ? 0xffb454 : isHeavy ? 0xa855f7 : 0xf43f5e;
-            const mat = new THREE.MeshPhongMaterial({
-                color: baseColor,
-                emissive: isHeavy ? 0x581c87 : 0x881337,
-                emissiveIntensity: 0.5,
-                shininess: 80
-            });
-            const coreMesh = new THREE.Mesh(geo, mat);
-            group.add(coreMesh);
-
-            // 外周リング
-            const ringGeo = new THREE.TorusGeometry(radius + 0.6, 0.08, 8, 24);
-            const ringMat = new THREE.MeshBasicMaterial({ color: isHeavy ? 0xd8b4fe : 0xfda4af });
-            const ring = new THREE.Mesh(ringGeo, ringMat);
-            group.add(ring);
-
+            const hull = new THREE.Group();
+            group.add(hull);
+            const mat = new THREE.MeshPhongMaterial({color:0x293548, emissive:baseColor, emissiveIntensity:0.22, shininess:100});
+            const glow = new THREE.MeshBasicMaterial({color:baseColor});
+            const coreMesh = new THREE.Mesh(new THREE.CylinderGeometry(radius*.22,radius*.48,radius*2.4,6),mat);
+            coreMesh.rotation.x = Math.PI/2;
+            hull.add(coreMesh);
+            for (const sign of [-1,1]) {
+                const shape = new THREE.Shape();
+                shape.moveTo(sign*radius*.25,-radius*.9);
+                shape.lineTo(sign*radius*1.15,radius*.55);
+                shape.lineTo(sign*radius*.75,radius*.95);
+                shape.lineTo(sign*radius*.25,radius*.55);
+                shape.closePath();
+                const wing = new THREE.Mesh(new THREE.ExtrudeGeometry(shape,{depth:radius*.12,bevelEnabled:false}),mat);
+                wing.rotation.x=Math.PI/2;
+                hull.add(wing);
+                const engine = new THREE.Mesh(new THREE.CylinderGeometry(radius*.15,radius*.23,radius*.6,8),glow);
+                engine.rotation.x=Math.PI/2;
+                engine.position.set(sign*radius*.52,0,radius*.95);
+                hull.add(engine);
+                if(isBoss){
+                    const pod=new THREE.Mesh(new THREE.BoxGeometry(radius*.42,radius*.45,radius*2),mat);
+                    pod.position.set(sign*radius*.8,0,radius*.1);hull.add(pod);
+                }
+            }
+            const cockpit=new THREE.Mesh(new THREE.SphereGeometry(radius*.28,12,8),glow);
+            cockpit.scale.set(1,.45,1.6);cockpit.position.set(0,radius*.25,-radius*.35);hull.add(cockpit);
+            const ring = new THREE.Mesh(new THREE.TorusGeometry(radius*.65,radius*.035,6,24),glow);
+            ring.position.z=radius*.9;hull.add(ring);
             // 頭上HPゲージ（背景バー）
             const barWidth = radius * 1.8;
             const bgBarGeo = new THREE.PlaneGeometry(barWidth, 0.28);
@@ -779,6 +793,7 @@
                 isHeavy: isHeavy,
                 baseColor: baseColor,
                 coreMesh: coreMesh,
+                hull, radius,
                 ring: ring,
                 bgBar: bgBar,
                 fgBar: fgBar,
@@ -883,7 +898,7 @@
         }
 
         // --- 敵からの狙撃エネルギー弾発射 ---
-        function fireEnemyBullet(enemyGroup) {
+        function fireEnemyBullet(enemyGroup, spread = 0) {
             const isHeavy = enemyGroup.userData.isHeavy;
             const bulletGroup = new THREE.Group();
 
@@ -903,7 +918,7 @@
 
             // 自機の少し先を予測して狙撃ベクトル計算
             const predictedTarget = playerDrone.position.clone().add(playerState.velocity.clone().multiplyScalar(12));
-            const dir = predictedTarget.sub(enemyGroup.position).normalize();
+            const dir = predictedTarget.sub(enemyGroup.position).normalize().applyAxisAngle(new THREE.Vector3(0,1,0),spread);
             const speed = isHeavy ? 0.58 : 0.45;
 
             bulletGroup.userData = {
@@ -1305,6 +1320,29 @@
             camera.lookAt(lookTarget);
         }
 
+        // 機首基準の水平レーダー。円周は探知範囲外の方向を示す。
+        const radar = document.getElementById('radar');
+        const radarCtx = radar.getContext('2d');
+        const radarPoint = new THREE.Vector3();
+        function updateCombatHUD() {
+            const ctx=radarCtx, center=80, range=65;
+            ctx.clearRect(0,0,160,160);
+            ctx.strokeStyle='#82d7e64d';ctx.lineWidth=1;
+            for(const radius of [25,50,75]){ctx.beginPath();ctx.arc(center,center,radius,0,Math.PI*2);ctx.stroke();}
+            ctx.beginPath();ctx.moveTo(5,80);ctx.lineTo(155,80);ctx.moveTo(80,5);ctx.lineTo(80,155);ctx.stroke();
+            function dot(object,color,size){
+                radarPoint.copy(object.position).sub(playerDrone.position).applyAxisAngle(new THREE.Vector3(0,1,0),-playerState.yaw);
+                const scale=75/Math.max(range,Math.hypot(radarPoint.x,radarPoint.z));
+                ctx.fillStyle=color;ctx.beginPath();ctx.arc(center+radarPoint.x*scale,center+radarPoint.z*scale,size,0,Math.PI*2);ctx.fill();
+            }
+            targets.forEach(t=>dot(t,t.userData.isBoss?'#ffbd67':'#ff647f',t.userData.isBoss?5:3));
+            if(aiWingman&&isAiEnabled)dot(aiWingman,'#b8a2ff',3);
+            ctx.fillStyle='#b5f7ff';ctx.beginPath();ctx.moveTo(80,74);ctx.lineTo(76,85);ctx.lineTo(84,85);ctx.closePath();ctx.fill();
+            const boss=targets.find(t=>t.userData.isBoss);
+            document.getElementById('boss-hud').hidden=!boss;
+            if(boss)document.getElementById('boss-hp').style.width=(100*boss.userData.hp/boss.userData.maxHp)+'%';
+        }
+
         // --- メインアニメーションループ ---
         function animate(now) {
             requestAnimationFrame(animate);
@@ -1422,10 +1460,20 @@
             // ターゲットの回転・浮遊・HPビルボード・敵弾発射処理
             const timeSec = now * 0.002;
             targets.forEach(t => {
-                t.userData.coreMesh.rotation.x += t.userData.rotSpeed.x;
-                t.userData.coreMesh.rotation.y += t.userData.rotSpeed.y;
-                t.userData.ring.rotation.z -= 0.03;
-                t.position.y += Math.sin(timeSec + t.userData.floatOffset) * 0.025;
+                const data = t.userData;
+                if (isGameActive) {
+                    const offset = playerDrone.position.clone().sub(t.position);
+                    const distance = offset.length();
+                    const direction = offset.normalize();
+                    const preferred = data.isBoss ? 34 : data.isHeavy ? 24 : 15;
+                    const speed = data.isBoss ? .10 : data.isHeavy ? .15 : .23;
+                    const tangent = new THREE.Vector3(-direction.z,0,direction.x);
+                    t.position.addScaledVector(direction, Math.max(-1,Math.min(1,(distance-preferred)/8))*speed);
+                    t.position.addScaledVector(tangent, speed*.65*Math.sin(timeSec*.6+data.floatOffset));
+                    t.position.y = Math.max(3,Math.min(35,t.position.y));
+                    data.hull.lookAt(playerDrone.position);data.hull.rotateY(Math.PI);
+                }
+                data.ring.rotation.z -= .03;
 
                 // 被弾時の白フラッシュ演出
                 if (t.userData.hitFlash > 0) {
@@ -1433,7 +1481,7 @@
                     t.userData.coreMesh.material.emissive.setHex(0xffffff);
                     t.userData.coreMesh.material.emissiveIntensity = 1.0;
                 } else {
-                    t.userData.coreMesh.material.emissive.setHex(t.userData.isHeavy ? 0x581c87 : 0x881337);
+                    t.userData.coreMesh.material.emissive.setHex(t.userData.baseColor);
                     t.userData.coreMesh.material.emissiveIntensity = 0.5;
                 }
 
@@ -1446,6 +1494,10 @@
                     t.userData.shootTimer--;
                     if (t.userData.shootTimer <= 0) {
                         fireEnemyBullet(t);
+                        if (t.userData.isBoss) {
+                            fireEnemyBullet(t,-.18);fireEnemyBullet(t,.18);
+                            if(t.userData.hp < t.userData.maxHp/2){fireEnemyBullet(t,-.36);fireEnemyBullet(t,.36);}
+                        }
                         const baseInterval = t.userData.isBoss ? 48 : Math.max(65, (t.userData.isHeavy ? 140 : 190) - wave * 12);
                         t.userData.shootTimer = currentTacticMode === 'EVASIVE' ? baseInterval + 45 : baseInterval;
                     }
@@ -1557,6 +1609,7 @@
                 }
             }
 
+            if (isGameActive) updateCombatHUD();
             renderer.render(scene, camera);
         }
 
