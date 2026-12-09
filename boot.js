@@ -66,7 +66,9 @@ try {
         ? 'ゲーム本体を保存済み。AIモデルも読み込み後にキャッシュされる。'
         : 'オフライン保存未確認';
     // 初回から自動でAIモデルを読み込み、完了を待たずにプレイできる。
-    window.loadAiModel();
+    if (document.getElementById('btn-toggle-ai').getAttribute('aria-pressed') === 'true') {
+        window.loadAiModel();
+    }
 } catch (error) {
     console.error('Failed to start game:', error);
     status.textContent = 'ゲームの取得に失敗。オンラインで再読み込みしてください。';

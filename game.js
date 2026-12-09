@@ -99,6 +99,7 @@
                 updateAiToggleButton();
                 document.getElementById('ai-advice-text').textContent =
                     '推論モデルの取得に失敗したため、ルールベースの戦術AIで援護中。';
+                throw err; // 取得の再試行が可能なよう起動側にも失敗を通知する。
             }
         }
 
