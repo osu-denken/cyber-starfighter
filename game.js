@@ -805,7 +805,7 @@
             let bestDist = Infinity;
             for (let t of targets) {
                 const d = t.position.distanceTo(aiWingman.position);
-                const weight = (currentTacticMode === 'AGGRESSIVE' && t.userData.isHeavy) ? d * 0.65 : d;
+                const weight = t===lockedTarget?d*.25:(currentTacticMode === 'AGGRESSIVE' && t.userData.isHeavy) ? d * 0.65 : d;
                 if (weight < bestDist) {
                     bestDist = weight;
                     bestTarget = t;
@@ -1043,7 +1043,7 @@
         }
 
         // --- 敵からの狙撃エネルギー弾発射 ---
-        function fireEnemyBullet(enemyGroup, spread = 0) {
+        function fireEnemyBullet(enemyGroup, spread = 0, speedScale=1, damage=20) {
             if(enemyBullets.length>=160)return;
             const isHeavy = enemyGroup.userData.isHeavy;
             const bulletGroup = new THREE.Group();
@@ -1069,7 +1069,8 @@
             const speed = isHeavy ? 0.58 : 0.45;
 
             bulletGroup.userData = {
-                velocity: dir.multiplyScalar(speed),
+                velocity: dir.multiplyScalar(speed*speedScale),
+                damage,
                 life: 240,
                 aura: aura
             };
@@ -1695,6 +1696,7 @@
             const boss=targets.find(t=>t.userData.isBoss);
             document.getElementById('boss-hud').hidden=!boss;
             if(boss)document.getElementById('boss-hp').style.width=(100*boss.userData.hp/boss.userData.maxHp)+'%';
+            const warning=document.getElementById('boss-warning');warning.hidden=!isGameActive||!boss||boss.userData.shootTimer>36;warning.textContent='敵旗艦の攻撃接近 — 回避せよ';
         }
 
         // --- メインアニメーションループ ---
@@ -1885,14 +1887,23 @@
                 // 敵からの狙撃弾発射カウント（AI戦術モードがEVASIVE時は敵の連射間隔を少し緩和）
                 if (isGameActive && trainingStep<0) {
                     t.userData.shootTimer--;
-                    if (t.userData.shootTimer <= 0) {
-                        fireEnemyBullet(t);
-                        if (t.userData.isBoss) {
-                            fireEnemyBullet(t,-.18);fireEnemyBullet(t,.18);
-                            if(t.userData.hp < t.userData.maxHp/2){fireEnemyBullet(t,-.36);fireEnemyBullet(t,.36);}
+                    const data=t.userData;
+                    if(data.isBoss&&data.shootTimer<=36&&data.shootTimer>0){
+                        data.coreMesh.material.emissiveIntensity=0.65+0.55*Math.sin(now/45)**2;
+                    }
+                    if (data.shootTimer <= 0) {
+                        if(data.isBoss){
+                            const pattern=gameMode==='stage'?stageIndex:0, enraged=data.hp<data.maxHp/2;
+                            if(pattern===0){for(const angle of (enraged?[-.36,-.18,0,.18,.36]:[-.18,0,.18]))fireEnemyBullet(t,angle,1,15);}
+                            else if(pattern===1){for(let i=-3;i<=3;i++)fireEnemyBullet(t,i*.20,.8,15);}
+                            else{for(let i=0;i<(enraged?12:8);i++)fireEnemyBullet(t,i*Math.PI*2/(enraged?12:8),.72,12);fireEnemyBullet(t,0,1.4,20);}
+                            data.coreMesh.material.emissiveIntensity=.22;
+                            data.shootTimer=(pattern===0?100:pattern===1?135:160)-(enraged?20:0);
+                        }else{
+                            fireEnemyBullet(t);
+                            const baseInterval=Math.max(65,(data.isHeavy?140:190)-wave*12);
+                            data.shootTimer=currentTacticMode==='EVASIVE'?baseInterval+45:baseInterval;
                         }
-                        const baseInterval = t.userData.isBoss ? 48 : Math.max(65, (t.userData.isHeavy ? 140 : 190) - wave * 12);
-                        t.userData.shootTimer = currentTacticMode === 'EVASIVE' ? baseInterval + 45 : baseInterval;
                     }
                 }
             });
@@ -1915,7 +1926,7 @@
 
                 let removeBullet = false;
                 if (isGameActive && b.position.distanceTo(playerDrone.position) < 1.65) {
-                    damagePlayer(20);
+                    damagePlayer(b.userData.damage||20);
                     removeBullet = true;
                 } else if (isGameActive&&aiWingman&&b.position.distanceTo(aiWingman.position)<1.5){damageWingman();removeBullet=true;
                 } else if (b.position.y <= 0.3 || b.userData.life <= 0) {
