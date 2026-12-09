@@ -1339,7 +1339,7 @@
         document.getElementById('ranking-reset').onclick=()=>{if(confirm('全ランキングと最高スコアを初期化する？')){localStorage.removeItem('cyber-rankings');localStorage.removeItem('cyber-best');stages.forEach((_,i)=>localStorage.removeItem('cyber-stage-best-'+i));}};
         function startNewGame() {
             if(!demoMode&&secondPlayerJoined&&controllerSources().length<2){returnToTitle();return;}setCoop(!demoMode&&secondPlayerJoined);
-            noteActivity();exhibitionElapsed=0;hazardNext=0;musicBeat=0;musicNext=0;document.getElementById('hazard-warning').hidden=true;comboCount=0;comboUntil=0;updateCombo();reactionAt=performance.now();reactionHP=100;reactionKills=0;reactionBoost=100;reactionIdle=false;reactionCritical=false;
+            controllerPause=false;missingControllerSince=0;noteActivity();exhibitionElapsed=0;hazardNext=0;musicBeat=0;musicNext=0;document.getElementById('hazard-warning').hidden=true;comboCount=0;comboUntil=0;updateCombo();reactionAt=performance.now();reactionHP=100;reactionKills=0;reactionBoost=100;reactionIdle=false;reactionCritical=false;
             if(!demoMode)initAudio();
             clearRouteWorld();routeIndex=0;routeFighting=false;arenaDecor.visible=gameMode==='challenge';
             document.getElementById('mission-radio').hidden=true;
@@ -1742,7 +1742,8 @@
             if(!document.hidden&&demoMode&&now-demoStarted>45000){returnToTitle();return;}
             if(!document.hidden&&!demoMode&&demoToggle.checked&&!document.getElementById('start-overlay').classList.contains('hidden')&&now-lastActivity>20000){startDemo();return;}
             if(exhibitionToggle.checked&&!document.hidden&&((isGameActive||paused)&&now-lastActivity>60000||isGameOver&&now-lastActivity>20000))returnToTitle();
-            if(paused&&!document.hidden){const pressed=Array.from(navigator.getGamepads?.()||[]).some(g=>g?.buttons[9]?.pressed);if(pressed&&!pausePadHeld)togglePause();pausePadHeld=pressed;}
+            const missing=coop&&coopPads.some(s=>!sourcePad(s));if(!missing)missingControllerSince=0;else if(!missingControllerSince)missingControllerSince=now;if(!document.hidden&&!demoMode&&isGameActive&&missing&&now-missingControllerSince>=1000){togglePause();controllerPause=true;noteActivity();}const resume=document.getElementById('resume');resume.disabled=paused&&controllerPause&&missing;const note=document.getElementById('controller-pause-note');note.hidden=!(paused&&controllerPause);note.textContent=missing?'コントローラーの再接続を待っています':'再接続完了 — 再開できます';
+            if(paused&&!document.hidden){const pressed=controllerSources().some(s=>sourcePad(s)?.buttons[9]?.pressed);if(pressed&&!pausePadHeld)togglePause();pausePadHeld=pressed;}
             if(paused||document.hidden){lastFrameTime=now;return;}
             if(now-lastFrameTime<step-.5)return;
             const steps=Math.min(5,Math.max(1,Math.floor((now-lastFrameTime+.5)/step)));
@@ -2132,7 +2133,8 @@
         }
 let paused=false, padPressed=false;
 const touch={move:{x:0,y:0},look:{x:0,y:0}};
-function togglePause(){if(!isGameActive&&!paused)return; paused=!paused;isGameActive=!paused;document.body.classList.toggle('playing',!paused);document.getElementById('pause-overlay').classList.toggle('hidden',!paused);lastFrameTime=performance.now();clearInput();}
+let missingControllerSince=0,controllerPause=false;
+function togglePause(){if(!isGameActive&&!paused)return;if(paused&&controllerPause&&coopPads.some(s=>!sourcePad(s)))return;controllerPause=false; paused=!paused;isGameActive=!paused;document.body.classList.toggle('playing',!paused);document.getElementById('pause-overlay').classList.toggle('hidden',!paused);lastFrameTime=performance.now();clearInput();}
 function clearInput(){Object.keys(keys).forEach(k=>keys[k]=false); for(const v of Object.values(touch)){v.x=0;v.y=0;} document.querySelectorAll('.stick i').forEach(i=>i.style.transform='');isMouseDragging=false;}
 window.addEventListener('blur',()=>{clearInput();if(isGameActive)togglePause();});
 document.addEventListener('visibilitychange',()=>{if(document.hidden&&isGameActive)togglePause();});
