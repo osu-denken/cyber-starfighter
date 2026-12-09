@@ -1134,7 +1134,7 @@
             targets = [];
             wave = 1; waveDelay = 0;
             wingmanCommand = 0; currentTacticMode = 'BALANCED'; lastAiEvalTime = 0;
-            commandButton.textContent = 'AI：自動';
+            commandButton.textContent = '僚機の戦術：自動';
             trainingStep = trainingEnabled.checked ? 0 : -1; trainingHold=0;
             trainingPanel.hidden=trainingStep<0;
             if(trainingStep<0)deployWave();else {updateWaveHUD();showLesson();}
@@ -1376,9 +1376,9 @@
         let wingmanCommand = 0;
         const commandNames = ['自動','攻撃','護衛'];
         function cycleWingmanCommand() {
-            if (!isGameActive || !isAiEnabled) return;
+            if ((!isGameActive && !paused) || !isAiEnabled) return;
             wingmanCommand = (wingmanCommand + 1) % 3;
-            commandButton.textContent = 'AI：' + commandNames[wingmanCommand];
+            commandButton.textContent = '僚機の戦術：' + commandNames[wingmanCommand];
             if (wingmanCommand) currentTacticMode = wingmanCommand === 1 ? 'AGGRESSIVE' : 'EVASIVE';
             else evaluateTacticsWithAI(true);
         }
@@ -1386,8 +1386,8 @@
         function updateUnitLabel(id, unit, height) {
             const el = document.getElementById(id);
             if (!unit) { el.hidden = true; return; }
-            unit.getWorldPosition(labelPoint);
-            labelPoint.y += height;
+            labelPoint.copy(unit.position);
+            labelPoint.y += height * 0.65;
             labelView.copy(labelPoint).applyMatrix4(camera.matrixWorldInverse);
             labelPoint.project(camera);
             el.hidden = labelView.z >= 0 || Math.abs(labelPoint.x)>1 || Math.abs(labelPoint.y)>1 || labelPoint.z>1;
@@ -1397,7 +1397,7 @@
             }
         }
         function updateUnitLabels() {
-            camera.updateMatrixWorld();
+            camera.updateMatrixWorld(true);
             updateUnitLabel('player-label',playerDrone,1.5);
             updateUnitLabel('wingman-label',isAiEnabled?aiWingman:null,1.6);
             commandButton.hidden = !isAiEnabled;
@@ -1489,6 +1489,7 @@
 
             // ゲームパッド＆移動更新
             updateGamepad();
+            if (isGameActive) updateCombatHUD();
             if (!isGameActive) { renderer.render(scene,camera); return; }
 
             // レーザー弾の移動と当たり判定
@@ -1701,7 +1702,6 @@
                 }
             }
 
-            if (isGameActive) updateCombatHUD();
             renderer.render(scene, camera);
         }
 
