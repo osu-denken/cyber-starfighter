@@ -852,7 +852,7 @@
             aiWingman.rotateY(Math.PI);
 
             // 4. 自律援護射撃
-            if (isGameActive && trainingStep<0) {
+            if (isGameActive) {
                 if (aiWingmanState.shootCooldown > 0) {
                     aiWingmanState.shootCooldown--;
                 } else if (bestTarget) {
@@ -1844,7 +1844,7 @@
             const timeSec = now * 0.002;
             targets.forEach(t => {
                 const data = t.userData;
-                if (isGameActive && trainingStep<0) {
+                if (isGameActive) {
                     const offset = playerDrone.position.clone().sub(t.position);
                     const distance = offset.length();
                     const direction = offset.normalize();
@@ -1873,7 +1873,7 @@
                 t.userData.fgBar.lookAt(camera.position);
 
                 // 敵からの狙撃弾発射カウント（AI戦術モードがEVASIVE時は敵の連射間隔を少し緩和）
-                if (isGameActive && trainingStep<0) {
+                if (isGameActive) {
                     t.userData.shootTimer--;
                     const data=t.userData;
                     if(data.isBoss&&data.shootTimer<=36&&data.shootTimer>0){
@@ -1897,7 +1897,7 @@
             });
 
             // ローカルAI副官による定期的な戦況推論
-            if (isGameActive && isAiEnabled && trainingStep<0) {
+            if (isGameActive && isAiEnabled) {
                 evaluateTacticsWithAI(false);
             }
 
