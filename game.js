@@ -1278,7 +1278,7 @@
         function finishTraining() {
             if(trainingStep<0)return;
             trainingStep=-1;trainingPanel.hidden=true;
-            localStorage.setItem('cyber-training-done','true');trainingEnabled.checked=false;
+            localStorage.setItem('cyber-training-done','true');
             lasers.forEach(l=>retireObject(l));lasers=[];
             targets.forEach(t=>retireObject(t));targets=[];
             dropItems.forEach(d=>retireObject(d));dropItems=[];
@@ -1315,7 +1315,7 @@
             demoMode=false;document.getElementById('demo-banner').hidden=true;paused=false;isGameActive=false;isGameOver=false;radioSequence++;radioGeneration=null;clearInput();
             document.body.classList.remove('playing');
             for(const id of ['pause-overlay','gameover-overlay','stage-overlay','ranking-overlay'])document.getElementById(id).classList.add('hidden');
-            document.getElementById('mission-radio').hidden=true;
+            document.getElementById('mission-radio').hidden=true;document.getElementById('hazard-warning').hidden=true;document.getElementById('boss-warning').hidden=true;
             document.getElementById('start-overlay').classList.remove('hidden');noteActivity();
         }
         function rankings(){try{return JSON.parse(localStorage.getItem('cyber-rankings')||'{}')||{};}catch{return {};}}
@@ -1326,10 +1326,10 @@
         document.getElementById('ranking-mode').onchange=renderRanking;
         document.getElementById('ranking-back').onclick=returnToTitle;
         document.getElementById('save-name').onclick=()=>{if(!rankingEntry)return;const all=rankings(),entry=(all[rankingKey()]||[]).find(r=>r.id===rankingEntry.id);if(!entry)return;entry.name=document.getElementById('ranking-name').value.trim().slice(0,20)||'ゲスト';localStorage.setItem('cyber-rankings',JSON.stringify(all));document.getElementById('save-name').textContent='保存済み';};
-        document.getElementById('ranking-export').onclick=()=>{const quote=v=>'"'+String(v).replace(/^[=+@\-\t\r]/,"'        function startNewGame() {").replaceAll('"','""')+'"';const rows=[['mode','rank','name','score','kills']];for(const [mode,list] of Object.entries(rankings()))list.forEach((r,i)=>rows.push([mode,i+1,r.name||'ゲスト',r.score,r.kills]));const url=URL.createObjectURL(new Blob(['\uFEFF'+rows.map(r=>r.map(quote).join(',')).join('\r\n')],{type:'text/csv;charset=utf-8'}));const a=document.createElement('a');a.href=url;a.download='cyber-starfighter-ranking.csv';a.click();setTimeout(()=>URL.revokeObjectURL(url),1000);};
+        document.getElementById('ranking-export').onclick=()=>{const quote=v=>'"'+String(v).replace(/^[=+@\-\t\r]/,m=>"'"+m).replaceAll('"','""')+'"';const rows=[['mode','rank','name','score','kills']];for(const [mode,list] of Object.entries(rankings()))list.forEach((r,i)=>rows.push([mode,i+1,r.name||'ゲスト',r.score,r.kills]));const url=URL.createObjectURL(new Blob(['\uFEFF'+rows.map(r=>r.map(quote).join(',')).join('\r\n')],{type:'text/csv;charset=utf-8'}));const a=document.createElement('a');a.href=url;a.download='cyber-starfighter-ranking.csv';a.click();setTimeout(()=>URL.revokeObjectURL(url),1000);};
         document.getElementById('ranking-reset').onclick=()=>{if(confirm('全ランキングと最高スコアを初期化する？')){localStorage.removeItem('cyber-rankings');localStorage.removeItem('cyber-best');stages.forEach((_,i)=>localStorage.removeItem('cyber-stage-best-'+i));}};
         function startNewGame() {
-            noteActivity();exhibitionElapsed=0;hazardNext=0;musicBeat=0;musicNext=0;document.getElementById('hazard-warning').hidden=true;comboCount=0;comboUntil=0;updateCombo();reactionAt=performance.now();reactionHP=100;reactionKills=0;reactionBoost=100;reactionIdle=false;
+            noteActivity();exhibitionElapsed=0;hazardNext=0;musicBeat=0;musicNext=0;document.getElementById('hazard-warning').hidden=true;comboCount=0;comboUntil=0;updateCombo();reactionAt=performance.now();reactionHP=100;reactionKills=0;reactionBoost=100;reactionIdle=false;reactionCritical=false;
             if(!demoMode)initAudio();
             clearRouteWorld();routeIndex=0;routeFighting=false;arenaDecor.visible=gameMode==='challenge';
             document.getElementById('mission-radio').hidden=true;
@@ -1341,7 +1341,7 @@
             restoreWingman(true);radioSequence++;radioGeneration=null;
             lockedTarget=null;missileCooldown=0;
             particles.forEach(p => retireObject(p)); particles = [];
-            playerState.position.set(0,4,18);
+            playerState.position.set(0,4,18);playerState.velocity.set(0,0,0);playerState.yaw=0;playerState.pitch=0;playerDrone.position.copy(playerState.position);clearInput();
             score = 0;
             killsCount = 0;
             timeLeft = GAME_DURATION;
@@ -1393,6 +1393,7 @@
         }
 
         function endGame(reasonTitle = 'TIME UP!') {
+            if(!isGameActive)return;
             if(demoMode){returnToTitle();return;}
             isGameActive = false;
             isGameOver = true;
@@ -1721,20 +1722,21 @@
             for(let i=0;i<steps;i++)simulate(now);
             releaseRetired();renderer.render(scene,camera);
         }
-        let reactionAt=0,reactionHP=100,reactionKills=0,reactionBoost=100,reactionIdle=false;
+        let reactionAt=0,reactionHP=100,reactionKills=0,reactionBoost=100,reactionIdle=false,reactionCritical=false;
         function observePlayer(now){
             if(!isGameActive||demoMode||trainingStep>=0||!isAiEnabled||!aiWingman||wingmanHP<=0)return;
             if(localStorage.getItem('cyber-dialogue')!=='true'||!window.dialogueAvailable?.()||radioGeneration||now-reactionAt<18000)return;
             let event='';
-            if(playerHP<=30&&reactionHP>30)event='自機のシールドが危険な水準まで低下した。回避を促す。';
+            if(playerHP<=30&&!reactionCritical)event='自機のシールドが危険な水準まで低下した。回避を促す。';
             else if(playerHP-reactionHP>=15)event='自機のシールドが回復した。';
             else if(killsCount-reactionKills>=2)event='プレイヤーが敵機を複数撃破した。健闘を称える。';
             else if(reactionBoost-boostEnergy>=35)event='プレイヤーがブーストを多用している。';
             else if(aiWingman.position.distanceTo(playerState.position)>45)event='自機と僚機の距離が開いている。合流を促す。';
             else if(!reactionIdle&&now-lastActivity>15000){event='プレイヤーからしばらく操作入力がない。様子を尋ねる。';reactionIdle=true;}
             if(now-lastActivity<2000)reactionIdle=false;
+            if(playerHP>45)reactionCritical=false;if(playerHP<=30&&event)reactionCritical=true;
             if(event){reactionAt=now;reactionHP=playerHP;reactionKills=killsCount;reactionBoost=boostEnergy;radio(event,true,true);}
-            else{reactionHP=Math.max(reactionHP,playerHP);reactionBoost=Math.max(reactionBoost,boostEnergy);}
+            else{reactionHP=playerHP<reactionHP?playerHP:reactionHP;reactionBoost=Math.max(reactionBoost,boostEnergy);}
         }
         function simulate(now){
             observePlayer(now);updateMusic(now);updateStageHazards(now);
@@ -1743,9 +1745,9 @@
             if(wingmanInvulnerable>0)wingmanInvulnerable--;
             if(exhibitionToggle.checked&&isGameActive&&trainingStep<0&&gameMode==='stage'){exhibitionElapsed+=deltaSec;if(exhibitionElapsed>=300){endGame('TIME UP!');return;}}
             // ウェーブ進行・制限時間
-            if(isGameActive&&trainingStep<0&&gameMode==='stage')updateRoute();
+            if(isGameActive&&trainingStep<0&&gameMode==='stage'){updateRoute();if(!isGameActive)return;}
             if (isGameActive && trainingStep < 0 && gameMode==='challenge' && targets.length === 0) {
-                if (wave === WAVE_COUNT) endGame('MISSION COMPLETE');
+                if (wave === WAVE_COUNT) {endGame('MISSION COMPLETE');return;}
                 else {
                     waveDelay += deltaSec;
                     if (waveDelay >= 2) {
