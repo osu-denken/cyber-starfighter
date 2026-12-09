@@ -1,4 +1,4 @@
-const {connectedPads,controllerSources,remotePad,sourcePad,sourceConnected,stages,rankings,addRanking,renameRanking,createResourceManager,applyDamage,updateRescue,resetRescue,createPlayerState,advanceFlight,updatePlayerBoost,readFlightInput,mergeLocalInput,createPlayerLasers,updatePlayerLock,createPlayerMissile,updatePlayerCamera,clonePlayerShip,attachPlayerShip,detachPlayerShip}=window.cyberGameModules;
+const {connectedPads,controllerSources,remotePad,sourcePad,sourceConnected,stages,rankings,addRanking,renameRanking,createResourceManager,applyDamage,updateRescue,resetRescue,createPlayerState,advanceFlight,updatePlayerBoost,readFlightInput,mergeLocalInput,createPlayerLasers,updatePlayerLock,createPlayerMissile,updatePlayerCamera,clonePlayerShip,attachPlayerShip,detachPlayerShip,updateShipEffects}=window.cyberGameModules;
 
         /**
          * 3D Gamepad Tester & Cyber Starfighter
@@ -466,7 +466,7 @@ if(boost&&Math.abs(v.x)<=.05&&Math.abs(v.y)<=.05&&Math.abs(v.z)<=.05)v.z=-1;
 p.position.copy(p.ship.position);
 advanceFlight(p,{x:v.x,y:v.y,z:v.z,lookX:input.lookX,lookY:input.lookY,boost},gameMode==='stage',THREE.Vector3);
 resolveRouteCollision(p.position,p.velocity,damageCoop);if(!p.ship)return;p.ship.position.copy(p.position);
-humanPlayers[1].ship.traverse(o=>{if(o.name==='coop-flame'){o.scale.z=boost?2.2:1;o.material.opacity=boost?1:.85;}if(o.name==='coop-shield')o.material.opacity=humanPlayers[1].invulnerable>0?.35:0;});updateCoopMissile(gp);if(humanPlayers[1].shootCooldown>0)humanPlayers[1].shootCooldown--;if(input.fire)fireLaser(humanPlayers[1]);if(v.lengthSq()>.01||input.fire)noteActivity();if(guideEnabled||coopGuideStep>0&&coopGuideStep<7){const now=performance.now(),done=[Math.hypot(input.x,input.z)>.2,Math.abs(input.lookX)+Math.abs(input.lookY)>.2,Math.abs(input.y)>.1,boost,input.fire,coopGuideMissile,coopGuidePicked][coopGuideStep];if(coopGuideStep<7&&((done&&now-coopGuideSince>800)||now-coopGuideSince>10000)){coopGuideStep++;coopGuideSince=now;}}}
+updateShipEffects(p);if(boost&&Math.random()<.5)spawnBoostTrail(p);updateCoopMissile(gp);if(humanPlayers[1].shootCooldown>0)humanPlayers[1].shootCooldown--;if(input.fire)fireLaser(humanPlayers[1]);if(v.lengthSq()>.01||input.fire)noteActivity();if(guideEnabled||coopGuideStep>0&&coopGuideStep<7){const now=performance.now(),done=[Math.hypot(input.x,input.z)>.2,Math.abs(input.lookX)+Math.abs(input.lookY)>.2,Math.abs(input.y)>.1,boost,input.fire,coopGuideMissile,coopGuidePicked][coopGuideStep];if(coopGuideStep<7&&((done&&now-coopGuideSince>800)||now-coopGuideSince>10000)){coopGuideStep++;coopGuideSince=now;}}}
 
         function initThree() {
             const container = document.getElementById('canvas-container');
@@ -658,8 +658,8 @@ humanPlayers[1].ship.traverse(o=>{if(o.name==='coop-flame'){o.scale.z=boost?2.2:
                 return flame;
             };
 
-            leftFlame = createEngine(-0.26);
-            rightFlame = createEngine(0.26);
+            leftFlame = createEngine(-0.26);leftFlame.name='player-flame';
+            rightFlame = createEngine(0.26);rightFlame.name='player-flame';
 
             // 5. 無敵・被弾時のエネルギーシールドドーム
             const shieldGeo = new THREE.SphereGeometry(2.3, 20, 16);
@@ -670,12 +670,12 @@ humanPlayers[1].ship.traverse(o=>{if(o.name==='coop-flame'){o.scale.z=boost?2.2:
                 opacity: 0.0
             });
             shieldAuraMesh = new THREE.Mesh(shieldGeo, shieldMat);
-            humanPlayers[0].ship.add(shieldAuraMesh);
+            shieldAuraMesh.name='player-shield';humanPlayers[0].ship.add(shieldAuraMesh);
 
             // スラスター発光
             thrusterLight = new THREE.PointLight(0x38bdf8, 1.8, 10);
             thrusterLight.position.set(0, 0, 2.2);
-            humanPlayers[0].ship.add(thrusterLight);
+            thrusterLight.name='player-thruster';humanPlayers[0].ship.add(thrusterLight);
 
             scene.add(humanPlayers[0].ship);
 
@@ -1051,18 +1051,18 @@ humanPlayers[1].ship.traverse(o=>{if(o.name==='coop-flame'){o.scale.z=boost?2.2:
         }
 
         // --- ブースター発動時の機体軌跡（スピードリング・トレイル） ---
-        function spawnBoostTrail() {
+        function spawnBoostTrail(player=humanPlayers[0]) {
             if(boostTrails.length>=20)return;
             const ringGeo = new THREE.RingGeometry(0.55, 0.75, 16);
             const ringMat = new THREE.MeshBasicMaterial({
-                color: humanPlayers[0].turbo > 0 ? 0xfacc15 : 0x38bdf8,
+                color: player.turbo > 0 ? 0xfacc15 : player.id===0?0x38bdf8:0x55ddba,
                 side: THREE.DoubleSide,
                 transparent: true,
                 opacity: 0.65
             });
             const trail = new THREE.Mesh(ringGeo, ringMat);
-            trail.position.copy(humanPlayers[0].ship.position);
-            trail.rotation.copy(humanPlayers[0].ship.rotation);
+            trail.position.copy(player.ship.position);
+            trail.rotation.copy(player.ship.rotation);
             trail.userData = { life: 16 };
             scene.add(trail);
             boostTrails.push(trail);
@@ -1454,21 +1454,8 @@ humanPlayers[1].ship.traverse(o=>{if(o.name==='coop-flame'){o.scale.z=boost?2.2:
             humanPlayers[0].ship.position.copy(humanPlayers[0].position);
 
             // ブースト時のアフターバーナー炎＆スラスターエフェクト
-            const flameScaleZ = activeBoost ? (2.1 + Math.random() * 0.7) : (0.8 + Math.random() * 0.25);
-            const flameColor = activeBoost ? (humanPlayers[0].turbo > 0 ? 0xfacc15 : 0xf43f5e) : 0x38bdf8;
-            if (leftFlame && rightFlame) {
-                leftFlame.scale.set(activeBoost ? 1.45 : 1.0, activeBoost ? 1.45 : 1.0, flameScaleZ);
-                rightFlame.scale.set(activeBoost ? 1.45 : 1.0, activeBoost ? 1.45 : 1.0, flameScaleZ);
-                leftFlame.material.color.setHex(flameColor);
-                rightFlame.material.color.setHex(flameColor);
-            }
-            thrusterLight.intensity = activeBoost ? 4.5 : 1.5;
-            thrusterLight.color.setHex(flameColor);
-
-            if (activeBoost && Math.random() < 0.5) {
-                spawnBoostTrail();
-            }
-
+            updateShipEffects(humanPlayers[0]);
+            if(activeBoost&&Math.random()<.5)spawnBoostTrail(humanPlayers[0]);
             // 射撃処理（ゲームプレイ中のみ発射可能）
             if (humanPlayers[0].shootCooldown > 0) humanPlayers[0].shootCooldown--;
             if (isFiring && isGameActive) {

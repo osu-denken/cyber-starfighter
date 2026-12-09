@@ -136,8 +136,8 @@ export function clonePlayerShip(template, accent) {
         if(!o.isMesh)return;
         o.geometry=o.geometry.clone();
         o.material=Array.isArray(o.material)?o.material.map(cloneMaterial):cloneMaterial(o.material);
-        if(o.geometry.type==='SphereGeometry'&&o.material.wireframe){o.material.opacity=0;o.name='coop-shield';}
-        if(o.geometry.type==='ConeGeometry'&&o.material.transparent&&o.material.type==='MeshBasicMaterial'){o.name='coop-flame';o.scale.set(1,1,1);o.material.opacity=.85;}
+        if(o.geometry.type==='SphereGeometry'&&o.material.wireframe){o.material.opacity=0;o.name='player-shield';}
+        if(o.geometry.type==='ConeGeometry'&&o.material.transparent&&o.material.type==='MeshBasicMaterial'){o.name='player-flame';o.scale.set(1,1,1);o.material.opacity=.85;}
     });
     return ship;
 }
@@ -157,4 +157,21 @@ export function detachPlayerShip(player, retire) {
     player.ship=null;
     player.lockedTarget=null;
     player.boosting=false;
+}
+
+export function updateShipEffects(player, random=Math.random) {
+    if(!player.ship)return;
+    const boost=!!player.boosting,accent=player.id===0?0x38bdf8:0x55ddba;
+    const color=boost?(player.turbo>0?0xfacc15:0xf43f5e):accent;
+    const length=boost?2.1+random()*.7:.8+random()*.25;
+    player.ship.traverse(o=>{
+        if(o.name==='player-flame'){
+            o.scale.set(boost?1.45:1,boost?1.45:1,length);
+            o.material.color.setHex(color);
+        }else if(o.name==='player-thruster'){
+            o.intensity=boost?4.5:1.5;o.color.setHex(color);
+        }else if(o.name==='player-shield'){
+            o.material.opacity=player.invulnerable>0?.28:0;
+        }
+    });
 }
