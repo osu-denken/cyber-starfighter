@@ -146,7 +146,7 @@
         window.initLocalAI = initLocalAI;
 
         async function evaluateTacticsWithAI(force = false) {
-            if (!isAiEnabled || isAiThinking) return;
+            if (!isAiEnabled || isAiThinking || wingmanCommand !== 0) return;
             const now = performance.now();
             if (!force && now - lastAiEvalTime < 4500) return; // 4.5秒ごとに戦況判断
 
@@ -179,7 +179,7 @@
                 const output = await aiClassifier(situationText, candidateLabels);
                 const elapsedMs = Math.round(performance.now() - startT);
 
-                if (!isAiEnabled) return;
+                if (!isAiEnabled || wingmanCommand !== 0) return;
                 const topLabel = output.labels[0];
                 const confidence = Math.round(output.scores[0] * 100);
 
@@ -1092,6 +1092,8 @@
             targets.forEach(t => scene.remove(t));
             targets = [];
             wave = 1; waveDelay = 0;
+            wingmanCommand = 0; currentTacticMode = 'BALANCED'; lastAiEvalTime = 0;
+            commandButton.textContent = 'AI：自動';
             deployWave();
 
             // 自機位置リセット
@@ -1324,7 +1326,53 @@
         const radar = document.getElementById('radar');
         const radarCtx = radar.getContext('2d');
         const radarPoint = new THREE.Vector3();
+        const labelPoint = new THREE.Vector3();
+        const labelView = new THREE.Vector3();
+        const commandButton = document.getElementById('wingman-command');
+        let wingmanCommand = 0;
+        const commandNames = ['自動','攻撃','護衛'];
+        function cycleWingmanCommand() {
+            if (!isGameActive || !isAiEnabled) return;
+            wingmanCommand = (wingmanCommand + 1) % 3;
+            commandButton.textContent = 'AI：' + commandNames[wingmanCommand];
+            if (wingmanCommand) currentTacticMode = wingmanCommand === 1 ? 'AGGRESSIVE' : 'EVASIVE';
+            else evaluateTacticsWithAI(true);
+        }
+        commandButton.addEventListener('click',cycleWingmanCommand);
+        function updateUnitLabel(id, unit, height) {
+            const el = document.getElementById(id);
+            if (!unit) { el.hidden = true; return; }
+            unit.getWorldPosition(labelPoint);
+            labelPoint.y += height;
+            labelView.copy(labelPoint).applyMatrix4(camera.matrixWorldInverse);
+            labelPoint.project(camera);
+            el.hidden = labelView.z >= 0 || Math.abs(labelPoint.x)>1 || Math.abs(labelPoint.y)>1 || labelPoint.z>1;
+            if (!el.hidden) {
+                el.style.left = ((labelPoint.x+1)*50)+'%';
+                el.style.top = ((1-labelPoint.y)*50)+'%';
+            }
+        }
+        function updateUnitLabels() {
+            camera.updateMatrixWorld();
+            updateUnitLabel('player-label',playerDrone,1.5);
+            updateUnitLabel('wingman-label',isAiEnabled?aiWingman:null,1.6);
+            commandButton.hidden = !isAiEnabled;
+            const arrow = document.getElementById('enemy-direction');
+            let nearest=null, distance=Infinity;
+            for(const t of targets){const d=t.position.distanceToSquared(playerDrone.position);if(d<distance){nearest=t;distance=d;}}
+            if(!nearest){arrow.hidden=true;return;}
+            labelView.copy(nearest.position).applyMatrix4(camera.matrixWorldInverse);
+            labelPoint.copy(nearest.position).project(camera);
+            if(labelView.z<0 && Math.abs(labelPoint.x)<.88 && Math.abs(labelPoint.y)<.78){arrow.hidden=true;return;}
+            const angle=Math.atan2(labelView.x,labelView.y);
+            const x=Math.sin(angle), y=Math.cos(angle);
+            arrow.hidden=false;
+            arrow.style.left=(50+x*42)+'%';
+            arrow.style.top=(50-y*32)+'%';
+            arrow.style.transform='translate(-50%,-50%) rotate('+angle+'rad)';
+        }
         function updateCombatHUD() {
+            updateUnitLabels();
             const ctx=radarCtx, center=80, range=65;
             ctx.clearRect(0,0,160,160);
             ctx.strokeStyle='#82d7e64d';ctx.lineWidth=1;
@@ -1628,6 +1676,7 @@
 
         window.addEventListener('keydown', (e) => {
             if (e.code === 'Escape' && !e.repeat) togglePause();
+            if (e.code === 'KeyC' && !e.repeat) cycleWingmanCommand();
             if (isGameActive && ['Space','ArrowUp','ArrowDown','ArrowLeft','ArrowRight'].includes(e.code)) e.preventDefault();
             keys[e.code] = true;
         });
