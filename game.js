@@ -62,12 +62,12 @@
             const show=(line,kind='定型文')=>{if(!isGameActive)return;el.dataset.source=kind;el.textContent=(isAiEnabled&&wingmanHP>0?'AI：':'管制：')+line;el.hidden=false;radioUntil=performance.now()+10000;};
             if(!demoMode&&localStorage.getItem('cyber-dialogue')==='true'&&isAiEnabled&&generate&&wingmanHP>0&&window.generateDialogue&&window.dialogueAvailable?.()&&!radioGeneration){
                 const token={};radioGeneration=token;
-                window.generateDialogue('状況: '+message+'。自機HP '+playerHP+'、僚機HP '+wingmanHP+'、残敵 '+targets.length+'、戦術 '+currentTacticMode).then(line=>{if(radioGeneration!==token)return;if(line)show(line,'AI生成');else if(!generatedOnly&&seq===radioSequence)show(message);}).catch(()=>{if(!generatedOnly&&radioGeneration===token&&seq===radioSequence)show(message);}).finally(()=>{if(radioGeneration===token)radioGeneration=null;});
+                window.generateDialogue('状況: '+message+'。自機HP '+playerHP+'、僚機HP '+wingmanHP+'、残敵 '+targets.length+'、戦術 '+({AGGRESSIVE:'積極攻撃',EVASIVE:'回避と護衛',FINAL_RUSH:'総攻撃',BALANCED:'攻守の均衡'}[currentTacticMode]||'通常戦術')).then(line=>{if(radioGeneration!==token)return;if(line)show(line,'AI生成');else if(!generatedOnly&&seq===radioSequence)show(message);}).catch(()=>{if(!generatedOnly&&radioGeneration===token&&seq===radioSequence)show(message);}).finally(()=>{if(radioGeneration===token)radioGeneration=null;});
             }else if(!generatedOnly)show(message);
         }
         function addStructure(p,kind){
             const group=new THREE.Group();group.position.copy(p);routeWorld.add(group);
-            const hull=new THREE.MeshPhongMaterial({color:0x34485e,emissive:0x0c1828,shininess:70});
+            const hull=new THREE.MeshPhongMaterial({color:[0x34485e,0x60403a,0x41385f][stageIndex],emissive:[0x0c1828,0x281008,0x1a1034][stageIndex],shininess:70});
             const light=new THREE.MeshBasicMaterial({color:kind===2?0xff5267:0x6de6ff});
             function part(geo,mat,x,y,z){const mesh=new THREE.Mesh(geo,mat);mesh.position.set(x,y,z);group.add(mesh);return mesh;}
             if(kind===0){
@@ -125,9 +125,9 @@
                 const gate=new THREE.Mesh(new THREE.TorusGeometry(11,.25,8,48),new THREE.MeshBasicMaterial({color:stages[stageIndex].color,transparent:true,opacity:i===0?.85:.3}));
                 gate.position.copy(p);routeWorld.add(gate);gate.userData.routeIndex=i;
                 if(i!==1)addStructure(p,i);
-                for(let j=0;j<(i===1?30:5);j++){
+                for(let j=0;j<(i===1?[30,22,38][stageIndex]:[5,8,10][stageIndex]);j++){
                     const angle=j*2.39996+i;
-                    const rock=new THREE.Mesh(new THREE.IcosahedronGeometry(3+(j%4)*2,0),new THREE.MeshPhongMaterial({color:0x344454,flatShading:true}));
+                    const rock=new THREE.Mesh(new THREE.IcosahedronGeometry(3+(j%4)*2,0),new THREE.MeshPhongMaterial({color:[0x344454,0x62443c,0x514565][stageIndex],flatShading:true}));
                     rock.position.copy(p).add(new THREE.Vector3(Math.cos(angle)*(24+j%3*10),Math.sin(angle)*25,(j-(i===1?15:2))*7));rock.rotation.set(j,i,j*.7);rock.userData.collisionRadius=3+(j%4)*2;routeWorld.add(rock);
                 }
             }
@@ -867,7 +867,7 @@
         // --- 破壊ターゲット生成（HPゲージ・射撃タイマー付き） ---
         function spawnTarget(isBoss = false) {
             const isHeavy = isBoss || Math.random() < Math.min(0.65, 0.15 + wave * 0.08); // 30%の確率で高耐久ヘビーターゲット
-            const maxHp = isBoss ? 36 : isHeavy ? 5 + Math.floor(wave / 2) : 3;
+            const maxHp = isBoss ? (gameMode==='stage'?[36,48,60][stageIndex]:36) : isHeavy ? 5 + Math.floor(wave / 2) : 3;
             const radius = isBoss ? 5 : isHeavy ? 2.1 : 1.5;
 
             const group = new THREE.Group();
@@ -1402,9 +1402,10 @@
             document.getElementById('gameover-desc').textContent =
                 reasonTitle === 'MISSION COMPLETE'
                     ? (gameMode==='stage'?'敵旗艦を撃破した。作戦成功。':'全ウェーブを突破した。作戦成功。')
-                    : reasonTitle === 'TIME UP!' ? '制限時間終了。次の出撃で全ウェーブ突破を目指そう。'
+                    : reasonTitle === 'TIME UP!' ? (gameMode==='stage'?'制限時間終了。次の出撃で敵旗艦の撃破を目指そう。':'制限時間終了。次の出撃で全ウェーブ突破を目指そう。')
                     : 'シールドが破壊されました！回避とブーストを活用して再挑戦しよう。';
 
+            const rank=document.getElementById('mission-rank');const complete=reasonTitle==='MISSION COMPLETE';rank.textContent=complete?(playerHP>=75?'S':playerHP>=45?'A':'B'):'C';rank.dataset.rank=rank.textContent;
             document.getElementById('final-score').textContent = score;
             document.getElementById('final-kills').textContent = killsCount;
             document.getElementById('final-mode-label').textContent=gameMode==='stage'?'AREA':'WAVE';
