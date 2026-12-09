@@ -87,9 +87,9 @@
             }
         }
         let hazardNext=0;
-        function updateStageHazards(now){if(!isGameActive||gameMode!=='stage'||trainingStep>=0||!routeWorld)return;let danger=false;for(const o of routeWorld.children){if(!o.userData.hazard)continue;o.rotation.z=now*.0005;const d=playerState.position.distanceTo(o.position);if(d<o.userData.hazard){danger=true;if(now>hazardNext){hazardNext=now+1200;damagePlayer(6);}}}document.getElementById('hazard-warning').hidden=!danger;}
+        function updateStageHazards(now){if(!isGameActive||gameMode!=='stage'||!routeWorld)return;let danger=false;for(const o of routeWorld.children){if(!o.userData.hazard)continue;o.rotation.z=now*.0005;const d=playerState.position.distanceTo(o.position);if(d<o.userData.hazard){danger=true;if(now>hazardNext){hazardNext=now+1200;damagePlayer(6);}}}document.getElementById('hazard-warning').hidden=!danger;}
         function resolveRouteCollision(){
-            if(!routeWorld||gameMode!=='stage'||trainingStep>=0)return;
+            if(!routeWorld||gameMode!=='stage')return;
             for(const rock of routeWorld.children){
                 const radius=rock.userData.collisionRadius;
                 if(!radius)continue;
@@ -137,9 +137,9 @@
             const station=new THREE.Mesh(new THREE.TorusGeometry(24,2,8,48),new THREE.MeshPhongMaterial({color:0x3b536c,emissive:0x17394c}));station.position.copy(routePoints[3]).add(new THREE.Vector3(0,0,-30));routeWorld.add(station);
         }
         function updateRouteHUD(){
-            const progress=document.getElementById('route-progress');progress.hidden=gameMode!=='stage'||trainingStep>=0;for(const [i,node] of Array.from(progress.children).entries()){node.classList.toggle('done',i<routeIndex);node.classList.toggle('current',i===routeIndex);node.textContent=(i+1)+' '+(routeNames[i]||'');}
+            const progress=document.getElementById('route-progress');progress.hidden=gameMode!=='stage';for(const [i,node] of Array.from(progress.children).entries()){node.classList.toggle('done',i<routeIndex);node.classList.toggle('current',i===routeIndex);node.textContent=(i+1)+' '+(routeNames[i]||'');}
             const el=document.getElementById('route-objective');
-            el.hidden=gameMode!=='stage'||trainingStep>=0;
+            el.hidden=gameMode!=='stage';
             if(el.hidden)return;
             const p=routePoints[routeIndex];
             document.getElementById('route-text').textContent=routeFighting?(routeIndex===3?'敵旗艦を撃破せよ':'敵部隊を撃破せよ'):routeNames[routeIndex]+'へ向かえ';
@@ -826,7 +826,7 @@
                 )
             );
 
-            if(gameMode==='stage'&&trainingStep<0&&!routeFighting){
+            if(gameMode==='stage'&&!routeFighting){
                 const direction=routePoints[routeIndex].clone().sub(playerDrone.position);
                 desiredPos=playerDrone.position.clone().add(direction.setLength(Math.min(14,direction.length()))).add(new THREE.Vector3(3,1,0));
             }
@@ -872,7 +872,7 @@
         // --- 破壊ターゲット生成（HPゲージ・射撃タイマー付き） ---
         function spawnTarget(isBoss = false) {
             const isHeavy = isBoss || Math.random() < Math.min(0.65, 0.15 + wave * 0.08); // 30%の確率で高耐久ヘビーターゲット
-            const interceptor=!isBoss&&!isHeavy&&trainingStep<0&&Math.random()<.35;
+            const interceptor=!isBoss&&!isHeavy&&Math.random()<.35;
             const maxHp = isBoss ? (gameMode==='stage'?[36,48,60][stageIndex]:36) : isHeavy ? 5 + Math.floor(wave / 2) : interceptor?2:3;
             const radius = isBoss ? 5 : isHeavy ? 2.1 : interceptor?1.2:1.5;
 
@@ -1090,7 +1090,7 @@
         const lockForward=new THREE.Vector3(),lockDelta=new THREE.Vector3(),lockProjection=new THREE.Vector3();
         function updateLock(){
             lockedTarget=null;
-            if(trainingStep>=0)return;
+            
             lockForward.set(0,0,-1).applyAxisAngle(new THREE.Vector3(1,0,0),playerState.pitch).applyAxisAngle(new THREE.Vector3(0,1,0),playerState.yaw);
             let best=.88;
             for(const t of targets){
@@ -1102,14 +1102,14 @@
         }
         function fireMissile(){
             if(missileCooldown>0||!lockedTarget||!targets.includes(lockedTarget))return;
-            missileCooldown=180;
+            missileCooldown=180;guideMissile=true;
             const m=new THREE.Mesh(new THREE.CylinderGeometry(.14,.24,1.8,8).rotateX(Math.PI/2),new THREE.MeshBasicMaterial({color:0xffd477}));
             m.position.copy(playerDrone.position);m.userData={velocity:lockForward.clone().multiplyScalar(1.3),life:150,target:lockedTarget,damage:4};
             scene.add(m);lasers.push(m);playSound('shoot');
         }
         function updateLockHUD(){
             const el=document.getElementById('target-lock'), status=document.getElementById('missile-status');
-            el.hidden=true;status.hidden=trainingStep>=0;
+            el.hidden=true;status.hidden=false;
             status.textContent=missileCooldown>0?'MISSILE '+(missileCooldown/60).toFixed(1)+'s':lockedTarget?'MISSILE READY':'MISSILE — 照準を合わせる';
             if(!lockedTarget)return;
             camera.updateMatrixWorld(true);
@@ -1240,66 +1240,47 @@
         }
 
         // --- ゲーム開始・リセット・終了処理 ---
-        let trainingStep = -1, trainingHold = 0, trainingYaw = 0, trainingPitch = 0;
-        const trainingPanel = document.getElementById('training-hud');
-        const trainingEnabled = document.getElementById('training-enabled');
-        trainingEnabled.checked = localStorage.getItem('cyber-training-done') !== 'true';
-        trainingEnabled.onchange = () => localStorage.setItem('cyber-training-done',String(!trainingEnabled.checked));
-        const lessons = [
-            ['移動してみよう','WASD','左スティック','左のMOVEスティック'],
-            ['機首を動かそう','矢印キー / ドラッグ','右スティック','右のAIMスティック'],
-            ['上昇・下降しよう','E / Q','R / L','上昇 / 下降ボタン'],
-            ['レーザーを撃とう','Space','A / B / R2','FIREボタン'],
-            ['ブーストしよう','Shift','L2 / X / Y','BOOSTボタン'],
-            ['訓練機を撃破しよう','赤い機体を狙って射撃','赤い機体を狙って射撃','赤い機体を狙って射撃'],
-            ['回復アイテムを拾おう','緑のアイテムに近づく','緑のアイテムに近づく','緑のアイテムに近づく']
+        let guideEnabled=false,guideStep=-1,guideSince=0,guideDevice='',guidePicked=false,guideMissile=false,guideCombatSeen=false;
+        const trainingPanel=document.getElementById('training-hud'),trainingEnabled=document.getElementById('training-enabled');
+        trainingEnabled.checked=localStorage.getItem('cyber-extra-guide')==='true';
+        trainingEnabled.onchange=()=>localStorage.setItem('cyber-extra-guide',String(trainingEnabled.checked));
+        const lessons=[
+            ['移動','ゲートへ向かおう','W A S D','左スティック','move'],
+            ['照準','機首を目的地に向けよう','矢印キー / マウス','右スティック','aim'],
+            ['高度','上下に移動できる','Q / E','L1 / R1','height'],
+            ['ブースト','目的地まで加速しよう','Shift','L2','boost'],
+            ['射撃','敵機に照準を合わせて撃とう','Space','R2','fire'],
+            ['ミサイル','ロックオンして発射しよう','F','右スティック押し込み','missile'],
+            ['アイテム','敵が落としたアイテムに近づこう','','','pickup']
         ];
-        function showLesson() {
-            const lesson = lessons[trainingStep];
-            if (!lesson) return;
-            document.getElementById('training-progress').textContent = 'FLIGHT TRAINING  '+(trainingStep+1)+' / '+lessons.length;
-            document.getElementById('training-title').textContent = lesson[0];
-            const pad = Array.from(navigator.getGamepads?.() || []).some(Boolean);
-            document.getElementById('training-hint').textContent = lesson[pad?2:matchMedia('(pointer:coarse)').matches?3:1];
-            trainingYaw=playerState.yaw;trainingPitch=playerState.pitch;
-            if(trainingStep===5){
-                lasers.forEach(l=>retireObject(l));lasers=[];
-                spawnTarget();const target=targets[targets.length-1];
-                target.position.copy(playerDrone.position).add(new THREE.Vector3(0,0,-18).applyAxisAngle(new THREE.Vector3(0,1,0),playerState.yaw));
-                target.userData.hp=2;target.userData.maxHp=2;updateWaveHUD();
-            }
-            if(trainingStep===6){
-                dropItems.forEach(d=>retireObject(d));dropItems=[];
-                playerHP=70;updatePlayerHPUI();
-                spawnDropItem(playerDrone.position.clone().add(new THREE.Vector3(0,0,-8).applyAxisAngle(new THREE.Vector3(0,1,0),playerState.yaw)),false,'heal');
-                dropItems[0].userData.life=Infinity;
-            }
+        function finishTraining(){guideEnabled=false;guideStep=-1;trainingPanel.hidden=true;}
+        function showGuide(step,device,now){
+            if(step===guideStep&&device===guideDevice)return;
+            if(step!==guideStep)guideSince=now;
+            guideStep=step;guideDevice=device;
+            const lesson=lessons[step];trainingPanel.hidden=!lesson;
+            if(!lesson)return;
+            document.getElementById('training-progress').textContent='操作ガイド';
+            document.getElementById('training-title').textContent=lesson[0];
+            const hint=device==='remote'||device==='touch'?['MOVE','AIM','上昇 / 下降','BOOST','FIRE','MISSILE',''][step]:lesson[device==='pad'?3:2];document.getElementById('training-hint').textContent=lesson[1]+(hint?' · '+hint:'');
+            const diagram=document.getElementById('guide-diagram');diagram.dataset.device=device;diagram.dataset.action=lesson[4];diagram.hidden=step===6;
         }
-        function finishTraining() {
-            if(trainingStep<0)return;
-            trainingStep=-1;trainingPanel.hidden=true;
-            localStorage.setItem('cyber-training-done','true');
-            lasers.forEach(l=>retireObject(l));lasers=[];
-            targets.forEach(t=>retireObject(t));targets=[];
-            dropItems.forEach(d=>retireObject(d));dropItems=[];
-            enemyBullets.forEach(b=>retireObject(b));enemyBullets=[];
-            score=0;killsCount=0;document.getElementById('score-display').textContent='0';
-            playerHP=MAX_PLAYER_HP;boostEnergy=MAX_BOOST;boostOverheat=false;updatePlayerHPUI();updateBoostUI();
-            if(gameMode==='stage'){playerState.position.set(0,4,18);playerState.velocity.set(0,0,0);playerState.yaw=0;playerState.pitch=0;playerDrone.position.copy(playerState.position);}
-            beginMission();
+        function updateTraining(moveX,moveZ,moveY,lookX,lookY,firing,boosting){
+            if(!guideEnabled||!isGameActive)return;
+            const now=performance.now(),device=Array.from(navigator.getGamepads?.()||[]).some(Boolean)?'pad':window.remoteInput&&now-window.remoteInput.time<300?'remote':matchMedia('(pointer:coarse)').matches?'touch':'keyboard';
+            if(targets.length)guideCombatSeen=true;
+            if(guideStep<0){showGuide(guideCombatSeen?4:0,device,now);return;}
+            if(guideCombatSeen&&guideStep<4){showGuide(4,device,now);return;}
+            showGuide(guideStep,device,now);
+            const elapsed=now-guideSince;
+            const done=[Math.hypot(moveX,moveZ)>.2,Math.abs(lookX)+Math.abs(lookY)>.2||isMouseDragging,Math.abs(moveY)>.2,boosting,firing,guideMissile,guidePicked][guideStep];
+            if(guideStep===3&&!guideCombatSeen){if(elapsed>5000||done&&elapsed>800)trainingPanel.hidden=true;return;}
+            if(guideStep===6){if(guidePicked||elapsed>12000)finishTraining();return;}
+            if(elapsed>6500||done&&elapsed>800)showGuide(guideStep+1,device,now);
         }
         document.getElementById('skip-training').onclick=finishTraining;
         document.getElementById('open-settings').onclick=()=>{const pin=localStorage.getItem('cyber-admin-pin');if(pin&&prompt('管理者PIN')!==pin)return;document.getElementById('start-overlay').classList.add('hidden');document.getElementById('settings-overlay').classList.remove('hidden');};
         document.getElementById('close-settings').onclick=()=>{document.getElementById('settings-overlay').classList.add('hidden');document.getElementById('start-overlay').classList.remove('hidden');};
-        function updateTraining(moveX,moveZ,moveY,lookX,lookY,firing,boosting) {
-            if(trainingStep<0)return;
-            const done=[Math.hypot(moveX,moveZ)>.2,Math.abs(lookX)+Math.abs(lookY)>.2||Math.abs(playerState.yaw-trainingYaw)+Math.abs(playerState.pitch-trainingPitch)>.15,Math.abs(moveY)>.2,firing,boosting,targets.length===0,dropItems.length===0][trainingStep];
-            if(done)trainingHold++;
-            if(trainingHold>= (trainingStep===3||trainingStep>=5?1:12)){
-                trainingHold=0;trainingStep++;
-                if(trainingStep>=lessons.length)finishTraining();else showLesson();
-            }
-        }
         document.getElementById('admin-lock').onclick=()=>{const old=localStorage.getItem('cyber-admin-pin');if(old&&prompt('現在のPIN')!==old)return;const pin=prompt('新しいPIN（空欄で解除）');if(pin===null)return;if(pin&&!/^\d{4,8}$/.test(pin)){alert('4〜8桁の数字を指定');return;}if(pin)localStorage.setItem('cyber-admin-pin',pin);else localStorage.removeItem('cyber-admin-pin');};
         const exhibitionToggle=document.getElementById('exhibition-enabled');
         exhibitionToggle.checked=localStorage.getItem('cyber-exhibition')==='true';
@@ -1312,7 +1293,7 @@
         for(const event of ['keydown','pointerdown','touchstart'])window.addEventListener(event,e=>{if(demoMode){e.preventDefault();e.stopImmediatePropagation();stopDemo();}},{capture:true,passive:false});
         for(const event of ['keydown','pointerdown','pointermove','touchstart'])window.addEventListener(event,noteActivity,{passive:true});
         function returnToTitle(){
-            demoMode=false;document.getElementById('demo-banner').hidden=true;paused=false;isGameActive=false;isGameOver=false;radioSequence++;radioGeneration=null;clearInput();
+            finishTraining();demoMode=false;document.getElementById('demo-banner').hidden=true;paused=false;isGameActive=false;isGameOver=false;radioSequence++;radioGeneration=null;clearInput();
             document.body.classList.remove('playing');
             for(const id of ['pause-overlay','gameover-overlay','stage-overlay','ranking-overlay'])document.getElementById(id).classList.add('hidden');
             document.getElementById('mission-radio').hidden=true;document.getElementById('hazard-warning').hidden=true;document.getElementById('boss-warning').hidden=true;
@@ -1378,10 +1359,9 @@
             wave = 1; waveDelay = 0;
             wingmanCommand = 0; currentTacticMode = 'BALANCED'; lastAiEvalTime = 0;
             commandButton.textContent = '僚機の戦術：自動';
-            trainingStep = !demoMode&&((gameMode==='stage'&&stageIndex===0)||trainingEnabled.checked) ? 0 : -1; trainingHold=0;
-            trainingPanel.hidden=trainingStep<0;
+            guideEnabled=!demoMode&&((gameMode==='stage'&&stageIndex===0)||trainingEnabled.checked);guideStep=-1;guideSince=0;guidePicked=false;guideMissile=false;guideCombatSeen=false;trainingPanel.hidden=true;
             if(gameMode==='stage'){scene.fog.density=.0018;buildRouteWorld();}else scene.fog.density=.005;
-            if(trainingStep<0)beginMission();else {updateWaveHUD();showLesson();}
+            beginMission();
 
             // 自機位置リセット
             playerState.position.set(0, 4, 18);
@@ -1396,7 +1376,7 @@
             if(!isGameActive)return;
             if(demoMode){returnToTitle();return;}
             isGameActive = false;
-            isGameOver = true;
+            isGameOver = true;finishTraining();
             saveRanking();noteActivity();radioSequence++;radioGeneration=null;document.getElementById('ranking-name').value='';document.getElementById('save-name').textContent='名前を保存';
             document.body.classList.remove('playing');
             const bestKey=gameMode==='stage'?'cyber-stage-best-'+stageIndex:'cyber-best';
@@ -1569,7 +1549,7 @@
             playerState.position.add(playerState.velocity);
 
             // フィールド境界制限
-            const stageBounds=gameMode==='stage'&&trainingStep<0;
+            const stageBounds=gameMode==='stage';
             const limit=stageBounds?110:62;
             playerState.position.x = Math.max(-limit, Math.min(limit, playerState.position.x));
             playerState.position.z = Math.max(stageBounds?-610:-62, Math.min(62, playerState.position.z));
@@ -1669,8 +1649,8 @@
             const arrow = document.getElementById('enemy-direction');
             let nearest=null, distance=Infinity;
             for(const t of targets){const d=t.position.distanceToSquared(playerDrone.position);if(d<distance){nearest=t;distance=d;}}
-            if(gameMode==='stage'&&trainingStep<0&&!routeFighting)nearest={position:routePoints[routeIndex]};
-            arrow.style.color=gameMode==='stage'&&trainingStep<0&&!routeFighting?'#b5f7ff':'#ff647f';
+            if(gameMode==='stage'&&!routeFighting)nearest={position:routePoints[routeIndex]};
+            arrow.style.color=gameMode==='stage'&&!routeFighting?'#b5f7ff':'#ff647f';
             if(!nearest){arrow.hidden=true;return;}
             labelView.copy(nearest.position).applyMatrix4(camera.matrixWorldInverse);
             labelPoint.copy(nearest.position).project(camera);
@@ -1695,7 +1675,7 @@
                 const scale=75/Math.max(range,Math.hypot(radarPoint.x,radarPoint.z));
                 ctx.fillStyle=color;ctx.beginPath();ctx.arc(center+radarPoint.x*scale,center+radarPoint.z*scale,size,0,Math.PI*2);ctx.fill();
             }
-            if(gameMode==='stage'&&trainingStep<0&&!routeFighting)dot({position:routePoints[routeIndex]},'#ffffff',5);
+            if(gameMode==='stage'&&!routeFighting)dot({position:routePoints[routeIndex]},'#ffffff',5);
             targets.forEach(t=>dot(t,t.userData.isBoss?'#ffbd67':t.userData.interceptor?'#60e6bc':'#ff647f',t.userData.isBoss?5:3));
             dropItems.forEach(d=>dot(d,d.userData.type==='heal'?'#60e6bc':d.userData.type==='boost'?'#67c9ff':'#facc15',2.5));
             if(aiWingman&&isAiEnabled)dot(aiWingman,'#b8a2ff',3);
@@ -1724,7 +1704,7 @@
         }
         let reactionAt=0,reactionHP=100,reactionKills=0,reactionBoost=100,reactionIdle=false,reactionCritical=false;
         function observePlayer(now){
-            if(!isGameActive||demoMode||trainingStep>=0||!isAiEnabled||!aiWingman||wingmanHP<=0)return;
+            if(!isGameActive||demoMode||!isAiEnabled||!aiWingman||wingmanHP<=0)return;
             if(localStorage.getItem('cyber-dialogue')!=='true'||!window.dialogueAvailable?.()||radioGeneration||now-reactionAt<18000)return;
             let event='';
             if(playerHP<=30&&!reactionCritical)event='自機のシールドが危険な水準まで低下した。回避を促す。';
@@ -1743,10 +1723,10 @@
             if(comboCount&&now>comboUntil){comboCount=0;updateCombo();}
             const deltaSec=1/60;
             if(wingmanInvulnerable>0)wingmanInvulnerable--;
-            if(exhibitionToggle.checked&&isGameActive&&trainingStep<0&&gameMode==='stage'){exhibitionElapsed+=deltaSec;if(exhibitionElapsed>=300){endGame('TIME UP!');return;}}
+            if(exhibitionToggle.checked&&isGameActive&&gameMode==='stage'){exhibitionElapsed+=deltaSec;if(exhibitionElapsed>=300){endGame('TIME UP!');return;}}
             // ウェーブ進行・制限時間
-            if(isGameActive&&trainingStep<0&&gameMode==='stage'){updateRoute();if(!isGameActive)return;}
-            if (isGameActive && trainingStep < 0 && gameMode==='challenge' && targets.length === 0) {
+            if(isGameActive&&gameMode==='stage'){updateRoute();if(!isGameActive)return;}
+            if (isGameActive  && gameMode==='challenge' && targets.length === 0) {
                 if (wave === WAVE_COUNT) {endGame('MISSION COMPLETE');return;}
                 else {
                     waveDelay += deltaSec;
@@ -1758,7 +1738,7 @@
                     }
                 }
             }
-            if (isGameActive && trainingStep < 0 && gameMode==='challenge') {
+            if (isGameActive  && gameMode==='challenge') {
                 timeLeft -= deltaSec;
                 const timerDisplay = document.getElementById('timer-display');
                 if (timeLeft <= 0) {
@@ -1836,7 +1816,7 @@
                             if (isGameActive) {
                                 score += t.userData.points;
                                 killsCount += 1;
-                                if(trainingStep<0){comboCount=performance.now()<comboUntil?comboCount+1:1;comboUntil=performance.now()+8000;score+=Math.round(100*(Math.min(3,1+Math.floor(comboCount/2)*.25)-1));updateCombo();}
+                                {comboCount=performance.now()<comboUntil?comboCount+1:1;comboUntil=performance.now()+8000;score+=Math.round(100*(Math.min(3,1+Math.floor(comboCount/2)*.25)-1));updateCombo();}
                                 document.getElementById('score-display').textContent = score;
                                 // 撃破地点にパワーアップアイテムをドロップ！
                                 spawnDropItem(t.position, t.userData.isHeavy);
@@ -1965,7 +1945,7 @@
 
                 // 取得判定
                 if (isGameActive && dist < 2.3) {
-                    playSound('pickup');
+                    guidePicked=true;playSound('pickup');
                     triggerVibration(120, 0.4, 0.6);
 
                     if (item.userData.type === 'heal') {
