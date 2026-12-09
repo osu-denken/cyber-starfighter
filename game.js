@@ -28,6 +28,59 @@
         const GAME_DURATION = 180.0;
         const WAVE_COUNT = 5;
         let wave = 1, waveDelay = 0;
+        let gameMode='stage', routeIndex=0, routeFighting=false, routeWorld=null, routeGate=null;
+        const routePoints=[new THREE.Vector3(0,12,-100),new THREE.Vector3(42,22,-235),new THREE.Vector3(-35,12,-380),new THREE.Vector3(0,20,-540)];
+        const routeNames=['外縁宙域','小惑星帯','敵防衛線','敵旗艦'];
+        function clearRouteWorld(){
+            if(routeWorld){scene.remove(routeWorld);routeWorld.traverse(o=>{o.geometry?.dispose();if(o.material&&!Array.isArray(o.material))o.material.dispose();});routeWorld=null;routeGate=null;}
+        }
+        function buildRouteWorld(){
+            clearRouteWorld();
+            if(gameMode!=='stage')return;
+            routeWorld=new THREE.Group();scene.add(routeWorld);
+            const path=[new THREE.Vector3(0,4,18),...routePoints];
+            const line=new THREE.Line(new THREE.BufferGeometry().setFromPoints(path),new THREE.LineDashedMaterial({color:0x4fcbe7,dashSize:3,gapSize:6,transparent:true,opacity:.35}));line.computeLineDistances();routeWorld.add(line);
+            for(let i=0;i<routePoints.length;i++){
+                const p=routePoints[i];
+                const gate=new THREE.Mesh(new THREE.TorusGeometry(11,.25,8,48),new THREE.MeshBasicMaterial({color:0x70eaff,transparent:true,opacity:.2}));
+                gate.position.copy(p);routeWorld.add(gate);gate.userData.routeIndex=i;
+                for(let j=0;j<12;j++){
+                    const angle=j*2.39996+i;
+                    const rock=new THREE.Mesh(new THREE.IcosahedronGeometry(3+(j%4)*2,0),new THREE.MeshPhongMaterial({color:0x344454,flatShading:true}));
+                    rock.position.copy(p).add(new THREE.Vector3(Math.cos(angle)*(24+j%3*10),Math.sin(angle)*25,(j-6)*7));rock.rotation.set(j,i,j*.7);routeWorld.add(rock);
+                }
+            }
+            const station=new THREE.Mesh(new THREE.TorusGeometry(24,2,8,48),new THREE.MeshPhongMaterial({color:0x3b536c,emissive:0x17394c}));station.position.set(0,20,-570);routeWorld.add(station);
+        }
+        function updateRouteHUD(){
+            const el=document.getElementById('route-objective');
+            el.hidden=gameMode!=='stage'||trainingStep>=0;
+            if(el.hidden)return;
+            const p=routePoints[routeIndex];
+            document.getElementById('route-text').textContent=routeFighting?(routeIndex===3?'敵旗艦を撃破せよ':'敵部隊を撃破せよ'):routeNames[routeIndex]+'へ向かえ';
+            document.getElementById('route-distance').textContent=routeFighting?'':Math.round(playerDrone.position.distanceTo(p))+' m';
+            document.getElementById('wave-display').textContent=(routeIndex+1)+' / '+routePoints.length;
+            if(routeWorld)routeWorld.children.forEach(o=>{if(o.userData.routeIndex!==undefined){o.visible=o.userData.routeIndex>=routeIndex;o.material.opacity=o.userData.routeIndex===routeIndex?.95:.15;}});
+        }
+        function beginMission(){
+            if(gameMode==='challenge'){deployWave();return;}
+            routeIndex=0;routeFighting=false;buildRouteWorld();updateWaveHUD();showToast('AI僚機と共にチェックポイントへ');
+        }
+        function updateRoute(){
+            if(routeFighting){
+                if(targets.length)return;
+                if(routeIndex===routePoints.length-1){endGame('MISSION COMPLETE');return;}
+                routeIndex++;routeFighting=false;playerHP=Math.min(MAX_PLAYER_HP,playerHP+20);updatePlayerHPUI();showToast('宙域確保 — 次の地点へ');
+            }else if(playerDrone.position.distanceTo(routePoints[routeIndex])<12){
+                routeFighting=true;wave=routeIndex+1;
+                const p=routePoints[routeIndex];
+                for(let i=0;i<3+routeIndex;i++){
+                    spawnTarget(routeIndex===3&&i===0);
+                    targets[targets.length-1].position.copy(p).add(new THREE.Vector3(Math.cos(i*2.4)*22,Math.sin(i*2.4)*6,-25-Math.sin(i*2.4)*12));
+                }
+                updateWaveHUD();showToast(routeIndex===3?'DREADNOUGHT — 撃破せよ':'敵部隊接近');
+            }
+        }
         function updateWaveHUD() {
             document.getElementById('wave-display').textContent = `${wave} / ${WAVE_COUNT}`;
             document.getElementById('enemy-count').textContent = targets.length;
@@ -682,6 +735,10 @@
                 )
             );
 
+            if(gameMode==='stage'&&trainingStep<0&&!routeFighting){
+                const direction=routePoints[routeIndex].clone().sub(playerDrone.position);
+                desiredPos=playerDrone.position.clone().add(direction.setLength(Math.min(14,direction.length()))).add(new THREE.Vector3(3,1,0));
+            }
             if (bestTarget && currentTacticMode !== 'EVASIVE') {
                 // 敵の周囲を旋回しながら攻撃するポジションへ移動
                 const flankOffset = new THREE.Vector3(
@@ -1097,7 +1154,7 @@
             enemyBullets.forEach(b=>scene.remove(b));enemyBullets=[];
             score=0;killsCount=0;document.getElementById('score-display').textContent='0';
             playerHP=MAX_PLAYER_HP;boostEnergy=MAX_BOOST;boostOverheat=false;updatePlayerHPUI();updateBoostUI();
-            deployWave();
+            beginMission();
         }
         document.getElementById('skip-training').onclick=finishTraining;
         document.getElementById('open-settings').onclick=()=>{document.getElementById('start-overlay').classList.add('hidden');document.getElementById('settings-overlay').classList.remove('hidden');};
@@ -1113,6 +1170,9 @@
         }
         function startNewGame() {
             initAudio();
+            clearRouteWorld();routeIndex=0;routeFighting=false;
+            document.getElementById('mode-label').textContent=gameMode==='stage'?'AREA':'WAVE';
+            document.getElementById('time-hud').hidden=gameMode==='stage';
             paused = false; document.body.classList.add('playing');
             document.getElementById('pause-overlay').classList.add('hidden');
             playerState.shootCooldown = 0;
@@ -1156,7 +1216,7 @@
             commandButton.textContent = '僚機の戦術：自動';
             trainingStep = trainingEnabled.checked ? 0 : -1; trainingHold=0;
             trainingPanel.hidden=trainingStep<0;
-            if(trainingStep<0)deployWave();else {updateWaveHUD();showLesson();}
+            if(trainingStep<0)beginMission();else {updateWaveHUD();showLesson();}
 
             // 自機位置リセット
             playerState.position.set(0, 4, 18);
@@ -1171,21 +1231,23 @@
             isGameActive = false;
             isGameOver = true;
             document.body.classList.remove('playing');
-            const best = Math.max(score, Number(localStorage.getItem('cyber-best') || 0));
-            localStorage.setItem('cyber-best', best);
+            const bestKey=gameMode==='stage'?'cyber-stage-best':'cyber-best';
+            const best = Math.max(score, Number(localStorage.getItem(bestKey) || 0));
+            localStorage.setItem(bestKey, best);
             document.getElementById('best').textContent = best;
             gameOverTimestamp = performance.now();
 
             document.getElementById('gameover-title').textContent = reasonTitle;
             document.getElementById('gameover-desc').textContent =
                 reasonTitle === 'MISSION COMPLETE'
-                    ? '全ウェーブを突破した。作戦成功。'
+                    ? (gameMode==='stage'?'敵旗艦を撃破した。作戦成功。':'全ウェーブを突破した。作戦成功。')
                     : reasonTitle === 'TIME UP!' ? '制限時間終了。次の出撃で全ウェーブ突破を目指そう。'
                     : 'シールドが破壊されました！回避とブーストを活用して再挑戦しよう。';
 
             document.getElementById('final-score').textContent = score;
             document.getElementById('final-kills').textContent = killsCount;
-            document.getElementById('final-wave').textContent = wave + ' / ' + WAVE_COUNT;
+            document.getElementById('final-mode-label').textContent=gameMode==='stage'?'AREA':'WAVE';
+            document.getElementById('final-wave').textContent = gameMode==='stage'?(routeIndex+1)+' / '+routePoints.length:wave+' / '+WAVE_COUNT;
             document.getElementById('gameover-overlay').classList.remove('hidden');
 
             triggerVibration(500, 0.7, 1.0);
@@ -1328,8 +1390,10 @@
             playerState.position.add(playerState.velocity);
 
             // フィールド境界制限
-            playerState.position.x = Math.max(-62, Math.min(62, playerState.position.x));
-            playerState.position.z = Math.max(-62, Math.min(62, playerState.position.z));
+            const stageBounds=gameMode==='stage'&&trainingStep<0;
+            const limit=stageBounds?110:62;
+            playerState.position.x = Math.max(-limit, Math.min(limit, playerState.position.x));
+            playerState.position.z = Math.max(stageBounds?-610:-62, Math.min(62, playerState.position.z));
             playerState.position.y = Math.max(1.8, Math.min(36, playerState.position.y));
 
             // 3Dモデルの反映
@@ -1423,6 +1487,8 @@
             const arrow = document.getElementById('enemy-direction');
             let nearest=null, distance=Infinity;
             for(const t of targets){const d=t.position.distanceToSquared(playerDrone.position);if(d<distance){nearest=t;distance=d;}}
+            if(gameMode==='stage'&&trainingStep<0&&!routeFighting)nearest={position:routePoints[routeIndex]};
+            arrow.style.color=gameMode==='stage'&&trainingStep<0&&!routeFighting?'#b5f7ff':'#ff647f';
             if(!nearest){arrow.hidden=true;return;}
             labelView.copy(nearest.position).applyMatrix4(camera.matrixWorldInverse);
             labelPoint.copy(nearest.position).project(camera);
@@ -1435,7 +1501,7 @@
             arrow.style.transform='translate(-50%,-50%) rotate('+angle+'rad)';
         }
         function updateCombatHUD() {
-            updateUnitLabels();
+            updateUnitLabels();updateRouteHUD();
             const ctx=radarCtx, center=80, range=65;
             ctx.clearRect(0,0,160,160);
             ctx.strokeStyle='#82d7e64d';ctx.lineWidth=1;
@@ -1446,6 +1512,7 @@
                 const scale=75/Math.max(range,Math.hypot(radarPoint.x,radarPoint.z));
                 ctx.fillStyle=color;ctx.beginPath();ctx.arc(center+radarPoint.x*scale,center+radarPoint.z*scale,size,0,Math.PI*2);ctx.fill();
             }
+            if(gameMode==='stage'&&trainingStep<0&&!routeFighting)dot({position:routePoints[routeIndex]},'#ffffff',5);
             targets.forEach(t=>dot(t,t.userData.isBoss?'#ffbd67':'#ff647f',t.userData.isBoss?5:3));
             dropItems.forEach(d=>dot(d,d.userData.type==='heal'?'#60e6bc':d.userData.type==='boost'?'#67c9ff':'#facc15',2.5));
             if(aiWingman&&isAiEnabled)dot(aiWingman,'#b8a2ff',3);
@@ -1464,7 +1531,8 @@
 
             if (paused) { renderer.render(scene, camera); return; }
             // ウェーブ進行・制限時間
-            if (isGameActive && trainingStep < 0 && targets.length === 0) {
+            if(isGameActive&&trainingStep<0&&gameMode==='stage')updateRoute();
+            if (isGameActive && trainingStep < 0 && gameMode==='challenge' && targets.length === 0) {
                 if (wave === WAVE_COUNT) endGame('MISSION COMPLETE');
                 else {
                     waveDelay += deltaSec;
@@ -1476,7 +1544,7 @@
                     }
                 }
             }
-            if (isGameActive && trainingStep < 0) {
+            if (isGameActive && trainingStep < 0 && gameMode==='challenge') {
                 timeLeft -= deltaSec;
                 const timerDisplay = document.getElementById('timer-display');
                 if (timeLeft <= 0) {
@@ -1785,7 +1853,8 @@
             updateAiToggleButton();
             if (isAiEnabled && !aiClassifier && !isAiLoading) window.loadAiModel?.();
         });
-        document.getElementById('btn-start-game').addEventListener('click', startNewGame);
+        document.getElementById('btn-start-game').addEventListener('click',()=>{gameMode='stage';startNewGame();});
+        document.getElementById('btn-challenge').addEventListener('click',()=>{gameMode='challenge';startNewGame();});
         document.getElementById('btn-play-again').addEventListener('click', startNewGame);
         document.getElementById('btn-reset-pos').addEventListener('click', togglePause);
 
