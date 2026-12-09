@@ -31,6 +31,47 @@
         let gameMode='stage', routeIndex=0, routeFighting=false, routeWorld=null, routeGate=null;
         const routePoints=[new THREE.Vector3(0,12,-100),new THREE.Vector3(42,22,-235),new THREE.Vector3(-35,12,-380),new THREE.Vector3(0,20,-540)];
         const routeNames=['外縁宙域','小惑星帯','敵防衛線','敵旗艦'];
+        let radioUntil=0;
+        function radio(message){
+            const el=document.getElementById('mission-radio');
+            el.textContent=(isAiEnabled?'AI：':'管制：')+message;el.hidden=false;radioUntil=performance.now()+6500;
+        }
+        function addStructure(p,kind){
+            const group=new THREE.Group();group.position.copy(p);routeWorld.add(group);
+            const hull=new THREE.MeshPhongMaterial({color:0x34485e,emissive:0x0c1828,shininess:70});
+            const light=new THREE.MeshBasicMaterial({color:kind===2?0xff5267:0x6de6ff});
+            function part(geo,mat,x,y,z){const mesh=new THREE.Mesh(geo,mat);mesh.position.set(x,y,z);group.add(mesh);return mesh;}
+            if(kind===0){
+                for(const sign of [-1,1]){
+                    part(new THREE.BoxGeometry(7,22,12),hull,sign*19,0,0);
+                    part(new THREE.BoxGeometry(.4,17,.5),light,sign*15.3,0,6.1);
+                }
+                part(new THREE.BoxGeometry(45,4,12),hull,0,15,0);
+            }else if(kind===2){
+                for(const sign of [-1,1]){
+                    part(new THREE.BoxGeometry(12,28,22),hull,sign*30,0,0);
+                    for(let j=0;j<5;j++)part(new THREE.BoxGeometry(8,.5,.3),light,sign*30,j*4-8,11.2);
+                }
+            }else{
+                part(new THREE.CylinderGeometry(10,16,22,8),hull,0,0,-28).rotation.x=Math.PI/2;
+                for(let i=0;i<8;i++){const a=i*Math.PI/4;part(new THREE.BoxGeometry(3,3,14),light,Math.cos(a)*20,Math.sin(a)*20,-28);}
+            }
+        }
+        function resolveRouteCollision(){
+            if(!routeWorld||gameMode!=='stage'||trainingStep>=0)return;
+            for(const rock of routeWorld.children){
+                const radius=rock.userData.collisionRadius;
+                if(!radius)continue;
+                const delta=playerState.position.clone().sub(rock.position);
+                const distance=delta.length(), min=radius+1.1;
+                if(distance>=min)continue;
+                if(distance<.001)delta.set(1,0,0);else delta.divideScalar(distance);
+                playerState.position.copy(rock.position).addScaledVector(delta,min);
+                playerState.velocity.multiplyScalar(.15);
+                damagePlayer(8);
+                break;
+            }
+        }
         function clearRouteWorld(){
             if(routeWorld){scene.remove(routeWorld);routeWorld.traverse(o=>{o.geometry?.dispose();if(o.material&&!Array.isArray(o.material))o.material.dispose();});routeWorld=null;routeGate=null;}
         }
@@ -44,10 +85,11 @@
                 const p=routePoints[i];
                 const gate=new THREE.Mesh(new THREE.TorusGeometry(11,.25,8,48),new THREE.MeshBasicMaterial({color:0x70eaff,transparent:true,opacity:.2}));
                 gate.position.copy(p);routeWorld.add(gate);gate.userData.routeIndex=i;
-                for(let j=0;j<12;j++){
+                if(i!==1)addStructure(p,i);
+                for(let j=0;j<(i===1?30:5);j++){
                     const angle=j*2.39996+i;
                     const rock=new THREE.Mesh(new THREE.IcosahedronGeometry(3+(j%4)*2,0),new THREE.MeshPhongMaterial({color:0x344454,flatShading:true}));
-                    rock.position.copy(p).add(new THREE.Vector3(Math.cos(angle)*(24+j%3*10),Math.sin(angle)*25,(j-6)*7));rock.rotation.set(j,i,j*.7);routeWorld.add(rock);
+                    rock.position.copy(p).add(new THREE.Vector3(Math.cos(angle)*(24+j%3*10),Math.sin(angle)*25,(j-(i===1?15:2))*7));rock.rotation.set(j,i,j*.7);rock.userData.collisionRadius=3+(j%4)*2;routeWorld.add(rock);
                 }
             }
             const station=new THREE.Mesh(new THREE.TorusGeometry(24,2,8,48),new THREE.MeshPhongMaterial({color:0x3b536c,emissive:0x17394c}));station.position.set(0,20,-570);routeWorld.add(station);
@@ -64,13 +106,13 @@
         }
         function beginMission(){
             if(gameMode==='challenge'){deployWave();return;}
-            routeIndex=0;routeFighting=false;buildRouteWorld();updateWaveHUD();showToast('AI僚機と共にチェックポイントへ');
+            routeIndex=0;routeFighting=false;buildRouteWorld();updateWaveHUD();radio('進行ルートを表示した。青いゲートへ向かおう。');
         }
         function updateRoute(){
             if(routeFighting){
                 if(targets.length)return;
                 if(routeIndex===routePoints.length-1){endGame('MISSION COMPLETE');return;}
-                routeIndex++;routeFighting=false;playerHP=Math.min(MAX_PLAYER_HP,playerHP+20);updatePlayerHPUI();showToast('宙域確保 — 次の地点へ');
+                routeIndex++;routeFighting=false;playerHP=Math.min(MAX_PLAYER_HP,playerHP+20);updatePlayerHPUI();radio(['','小惑星帯に入る。岩にぶつからないように。','敵の防衛施設が見えてきた。警戒して進もう。','敵旗艦を捕捉した。最後の戦闘だ。'][routeIndex]);
             }else if(playerDrone.position.distanceTo(routePoints[routeIndex])<12){
                 routeFighting=true;wave=routeIndex+1;
                 const p=routePoints[routeIndex];
@@ -78,7 +120,7 @@
                     spawnTarget(routeIndex===3&&i===0);
                     targets[targets.length-1].position.copy(p).add(new THREE.Vector3(Math.cos(i*2.4)*22,Math.sin(i*2.4)*6,-25-Math.sin(i*2.4)*12));
                 }
-                updateWaveHUD();showToast(routeIndex===3?'DREADNOUGHT — 撃破せよ':'敵部隊接近');
+                updateWaveHUD();radio(routeIndex===3?'敵旗艦だ。集中攻撃で撃破しよう。':'敵部隊を捕捉。援護する。');
             }
         }
         function updateWaveHUD() {
@@ -1171,6 +1213,7 @@
         function startNewGame() {
             initAudio();
             clearRouteWorld();routeIndex=0;routeFighting=false;
+            document.getElementById('mission-radio').hidden=true;
             document.getElementById('mode-label').textContent=gameMode==='stage'?'AREA':'WAVE';
             document.getElementById('time-hud').hidden=gameMode==='stage';
             paused = false; document.body.classList.add('playing');
@@ -1396,6 +1439,7 @@
             playerState.position.z = Math.max(stageBounds?-610:-62, Math.min(62, playerState.position.z));
             playerState.position.y = Math.max(1.8, Math.min(36, playerState.position.y));
 
+            resolveRouteCollision();
             // 3Dモデルの反映
             playerDrone.position.copy(playerState.position);
             playerDrone.rotation.order = 'YXZ';
@@ -1502,6 +1546,7 @@
         }
         function updateCombatHUD() {
             updateUnitLabels();updateRouteHUD();
+            if(performance.now()>radioUntil)document.getElementById('mission-radio').hidden=true;
             const ctx=radarCtx, center=80, range=65;
             ctx.clearRect(0,0,160,160);
             ctx.strokeStyle='#82d7e64d';ctx.lineWidth=1;
