@@ -39,3 +39,5 @@
 .wingman-hp-track{display:block;width:65px;height:4px;background:#302746;margin-top:3px}.wingman-hp-track i{display:block;height:100%;width:100%;background:#b8a2ff}#wingman-hud strong{color:#cbb7ff;font-size:clamp(12px,2vw,20px)}#wingman-hud[hidden]{display:none}
 
 #ranking-list{list-style:none;padding:0;text-align:left;width:100%;font-variant-numeric:tabular-nums}#ranking-list li{padding:8px;border-bottom:1px solid #334155}#ranking-mode{width:100%;padding:10px;background:#132338;color:#e1f5ff;border:1px solid #52728b;border-radius:6px}
+
+#demo-banner{position:fixed;z-index:40;bottom:12px;left:50%;transform:translateX(-50%);background:#081321e8;color:#fff;padding:10px 18px;border:1px solid #78e9f5;border-radius:6px;pointer-events:none;text-align:center}#demo-banner[hidden]{display:none}#offline-report{white-space:pre-wrap;overflow-wrap:anywhere;text-align:left;font-size:12px}#ranking-name{max-width:100%;padding:8px;background:#132338;color:white;border:1px solid #52728b;border-radius:5px}

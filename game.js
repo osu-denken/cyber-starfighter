@@ -59,9 +59,9 @@
         function radio(message,generate=true){
             const el=document.getElementById('mission-radio'),seq=++radioSequence;
             const show=line=>{if(seq!==radioSequence||!isGameActive)return;el.textContent=(isAiEnabled&&wingmanHP>0?'AI：':'管制：')+line;el.hidden=false;radioUntil=performance.now()+6500;};
-            if(localStorage.getItem('cyber-dialogue')==='true'&&isAiEnabled&&generate&&wingmanHP>0&&window.generateDialogue){
+            if(!demoMode&&localStorage.getItem('cyber-dialogue')==='true'&&isAiEnabled&&generate&&wingmanHP>0&&window.generateDialogue){
                 el.hidden=true;el.textContent='';
-                window.generateDialogue(message).then(line=>show(line||message)).catch(()=>show(message));
+                window.generateDialogue('状況: '+message+'。自機HP '+playerHP+'、僚機HP '+wingmanHP+'、残敵 '+targets.length+'、戦術 '+currentTacticMode+'、'+(gameMode==='stage'?'エリア '+(routeIndex+1):'ウェーブ '+wave)).then(line=>show(line||message)).catch(()=>show(message));
             }else show(message);
         }
         function addStructure(p,kind){
@@ -401,6 +401,7 @@
         }
 
         function playSound(type) {
+            if(demoMode)return;
             if (!audioInitialized) return;
             try {
                 if (type === 'shoot') {
@@ -1275,7 +1276,7 @@
             beginMission();
         }
         document.getElementById('skip-training').onclick=finishTraining;
-        document.getElementById('open-settings').onclick=()=>{document.getElementById('start-overlay').classList.add('hidden');document.getElementById('settings-overlay').classList.remove('hidden');};
+        document.getElementById('open-settings').onclick=()=>{const pin=localStorage.getItem('cyber-admin-pin');if(pin&&prompt('管理者PIN')!==pin)return;document.getElementById('start-overlay').classList.add('hidden');document.getElementById('settings-overlay').classList.remove('hidden');};
         document.getElementById('close-settings').onclick=()=>{document.getElementById('settings-overlay').classList.add('hidden');document.getElementById('start-overlay').classList.remove('hidden');};
         function updateTraining(moveX,moveZ,moveY,lookX,lookY,firing,boosting) {
             if(trainingStep<0)return;
@@ -1286,14 +1287,19 @@
                 if(trainingStep>=lessons.length)finishTraining();else showLesson();
             }
         }
+        document.getElementById('admin-lock').onclick=()=>{const old=localStorage.getItem('cyber-admin-pin');if(old&&prompt('現在のPIN')!==old)return;const pin=prompt('新しいPIN（空欄で解除）');if(pin===null)return;if(pin&&!/^\d{4,8}$/.test(pin)){alert('4〜8桁の数字を指定');return;}if(pin)localStorage.setItem('cyber-admin-pin',pin);else localStorage.removeItem('cyber-admin-pin');};
         const exhibitionToggle=document.getElementById('exhibition-enabled');
         exhibitionToggle.checked=localStorage.getItem('cyber-exhibition')==='true';
         exhibitionToggle.onchange=()=>localStorage.setItem('cyber-exhibition',String(exhibitionToggle.checked));
-        let lastActivity=performance.now(), exhibitionElapsed=0;
+        let lastActivity=performance.now(), exhibitionElapsed=0, demoMode=false,demoStarted=0,rankingEntry=null;
+        const demoToggle=document.getElementById('demo-enabled');demoToggle.checked=localStorage.getItem('cyber-demo')!=='false';demoToggle.onchange=()=>localStorage.setItem('cyber-demo',String(demoToggle.checked));
+        function startDemo(){demoMode=true;demoStarted=performance.now();gameMode='challenge';startNewGame();document.getElementById('demo-banner').hidden=false;}
+        function stopDemo(){if(demoMode)returnToTitle();}
         function noteActivity(){lastActivity=performance.now();}
+        for(const event of ['keydown','pointerdown','touchstart'])window.addEventListener(event,e=>{if(demoMode){e.preventDefault();e.stopImmediatePropagation();stopDemo();}},{capture:true,passive:false});
         for(const event of ['keydown','pointerdown','pointermove','touchstart'])window.addEventListener(event,noteActivity,{passive:true});
         function returnToTitle(){
-            paused=false;isGameActive=false;isGameOver=false;radioSequence++;clearInput();
+            demoMode=false;document.getElementById('demo-banner').hidden=true;paused=false;isGameActive=false;isGameOver=false;radioSequence++;clearInput();
             document.body.classList.remove('playing');
             for(const id of ['pause-overlay','gameover-overlay','stage-overlay','ranking-overlay'])document.getElementById(id).classList.add('hidden');
             document.getElementById('mission-radio').hidden=true;
@@ -1301,14 +1307,17 @@
         }
         function rankings(){try{return JSON.parse(localStorage.getItem('cyber-rankings')||'{}')||{};}catch{return {};}}
         function rankingKey(){return gameMode==='stage'?'stage-'+stageIndex:'challenge';}
-        function saveRanking(){const all=rankings(),key=rankingKey();const list=Array.isArray(all[key])?all[key]:[];list.push({score,kills:killsCount});all[key]=list.sort((a,b)=>b.score-a.score||b.kills-a.kills).slice(0,10);localStorage.setItem('cyber-rankings',JSON.stringify(all));}
-        function renderRanking(){const key=document.getElementById('ranking-mode').value,list=rankings()[key]||[],el=document.getElementById('ranking-list');el.replaceChildren();list.forEach((r,i)=>{const li=document.createElement('li');li.textContent=(i+1)+'位　'+r.score+' pt　撃破 '+r.kills;el.append(li);});if(!list.length){const li=document.createElement('li');li.textContent='記録なし';el.append(li);}}
+        function saveRanking(){const all=rankings(),key=rankingKey();const list=Array.isArray(all[key])?all[key]:[];rankingEntry={score,kills:killsCount,name:'ゲスト',id:Date.now().toString(36)+Math.random().toString(36).slice(2)};list.push(rankingEntry);all[key]=list.sort((a,b)=>b.score-a.score||b.kills-a.kills).slice(0,10);localStorage.setItem('cyber-rankings',JSON.stringify(all));}
+        function renderRanking(){const key=document.getElementById('ranking-mode').value,list=rankings()[key]||[],el=document.getElementById('ranking-list');el.replaceChildren();list.forEach((r,i)=>{const li=document.createElement('li');li.textContent=(i+1)+'位　'+(r.name||'ゲスト')+'　'+r.score+' pt　撃破 '+r.kills;el.append(li);});if(!list.length){const li=document.createElement('li');li.textContent='記録なし';el.append(li);}}
         document.getElementById('open-ranking').onclick=()=>{renderRanking();document.getElementById('start-overlay').classList.add('hidden');document.getElementById('ranking-overlay').classList.remove('hidden');};
         document.getElementById('ranking-mode').onchange=renderRanking;
         document.getElementById('ranking-back').onclick=returnToTitle;
+        document.getElementById('save-name').onclick=()=>{if(!rankingEntry)return;const all=rankings(),entry=(all[rankingKey()]||[]).find(r=>r.id===rankingEntry.id);if(!entry)return;entry.name=document.getElementById('ranking-name').value.trim().slice(0,20)||'ゲスト';localStorage.setItem('cyber-rankings',JSON.stringify(all));document.getElementById('save-name').textContent='保存済み';};
+        document.getElementById('ranking-export').onclick=()=>{const quote=v=>'"'+String(v).replace(/^[=+@\-\t\r]/,"'        function startNewGame() {").replaceAll('"','""')+'"';const rows=[['mode','rank','name','score','kills']];for(const [mode,list] of Object.entries(rankings()))list.forEach((r,i)=>rows.push([mode,i+1,r.name||'ゲスト',r.score,r.kills]));const url=URL.createObjectURL(new Blob(['\uFEFF'+rows.map(r=>r.map(quote).join(',')).join('\r\n')],{type:'text/csv;charset=utf-8'}));const a=document.createElement('a');a.href=url;a.download='cyber-starfighter-ranking.csv';a.click();setTimeout(()=>URL.revokeObjectURL(url),1000);};
+        document.getElementById('ranking-reset').onclick=()=>{if(confirm('全ランキングと最高スコアを初期化する？')){localStorage.removeItem('cyber-rankings');localStorage.removeItem('cyber-best');stages.forEach((_,i)=>localStorage.removeItem('cyber-stage-best-'+i));}};
         function startNewGame() {
             noteActivity();exhibitionElapsed=0;
-            initAudio();
+            if(!demoMode)initAudio();
             clearRouteWorld();routeIndex=0;routeFighting=false;arenaDecor.visible=gameMode==='challenge';
             document.getElementById('mission-radio').hidden=true;
             document.getElementById('mode-label').textContent=gameMode==='stage'?'AREA':'WAVE';
@@ -1356,7 +1365,7 @@
             wave = 1; waveDelay = 0;
             wingmanCommand = 0; currentTacticMode = 'BALANCED'; lastAiEvalTime = 0;
             commandButton.textContent = '僚機の戦術：自動';
-            trainingStep = (gameMode==='stage'&&stageIndex===0)||trainingEnabled.checked ? 0 : -1; trainingHold=0;
+            trainingStep = !demoMode&&((gameMode==='stage'&&stageIndex===0)||trainingEnabled.checked) ? 0 : -1; trainingHold=0;
             trainingPanel.hidden=trainingStep<0;
             if(trainingStep<0)beginMission();else {updateWaveHUD();showLesson();}
 
@@ -1370,9 +1379,10 @@
         }
 
         function endGame(reasonTitle = 'TIME UP!') {
+            if(demoMode){returnToTitle();return;}
             isGameActive = false;
             isGameOver = true;
-            saveRanking();noteActivity();radioSequence++;
+            saveRanking();noteActivity();radioSequence++;document.getElementById('ranking-name').value='';document.getElementById('save-name').textContent='名前を保存';
             document.body.classList.remove('playing');
             const bestKey=gameMode==='stage'?'cyber-stage-best-'+stageIndex:'cyber-best';
             document.getElementById('next-stage').hidden=!(gameMode==='stage'&&reasonTitle==='MISSION COMPLETE'&&stageIndex<stages.length-1);
@@ -1434,6 +1444,7 @@
                     if(!document.getElementById('start-overlay').classList.contains('hidden'))selectStage(0);
                     else if(!document.getElementById('gameover-overlay').classList.contains('hidden'))startNewGame();
                 }
+                if(demoMode&&(pressed||Math.abs(ax0)+Math.abs(ax1)+Math.abs(ax2)+Math.abs(ax3)>.3)){stopDemo();padPressed=pressed;return;}
                 padPressed = pressed;
                 // 移動・カメラ操作マッピング
                 moveX = ax0;
@@ -1483,6 +1494,7 @@
             if (keys['Space']) isFiring = true;
 
             if(Math.abs(moveX)+Math.abs(moveZ)+Math.abs(moveY)+Math.abs(lookX)+Math.abs(lookY)>.15||isFiring||isBoosting)noteActivity();
+            if(demoMode){const r=window.remoteInput;if(r&&performance.now()-r.time<300&&(r.fire||r.boost||r.missile||r.up||r.down||Math.abs(r.x)+Math.abs(r.z)+Math.abs(r.a)+Math.abs(r.b)>.3)){stopDemo();return;}let t=null,d=Infinity;for(const e of targets){const n=e.position.distanceToSquared(playerState.position);if(n<d){d=n;t=e;}}if(t){const v=t.position.clone().sub(playerState.position);const yaw=Math.atan2(-v.x,-v.z),pitch=Math.atan2(v.y,Math.hypot(v.x,v.z));const error=Math.atan2(Math.sin(yaw-playerState.yaw),Math.cos(yaw-playerState.yaw));lookX=THREE.MathUtils.clamp(-error/.045,-1,1);lookY=THREE.MathUtils.clamp((playerState.pitch-pitch)/.035,-1,1);moveZ=d>400?-0.7:d<100?.6:0;moveX=Math.sin(performance.now()/900)*.5;moveY=THREE.MathUtils.clamp(v.y*.1,-.5,.5);isFiring=Math.abs(error)<.2;isBoosting=false;}}
             updateTraining(moveX,moveZ,moveY,lookX,lookY,isFiring,isBoosting);
             // ブースターエネルギー消費＆自動チャージ計算
             if (unlimitedBoostTimer > 0) {
@@ -1681,6 +1693,8 @@
         function animate(now) {
             requestAnimationFrame(animate);
             const step=1000/60;
+            if(!document.hidden&&demoMode&&now-demoStarted>45000){returnToTitle();return;}
+            if(!document.hidden&&!demoMode&&demoToggle.checked&&!document.getElementById('start-overlay').classList.contains('hidden')&&now-lastActivity>20000){startDemo();return;}
             if(exhibitionToggle.checked&&!document.hidden&&((isGameActive||paused)&&now-lastActivity>60000||isGameOver&&now-lastActivity>20000))returnToTitle();
             if(paused||document.hidden){lastFrameTime=now;return;}
             if(now-lastFrameTime<step-.5)return;
