@@ -1400,7 +1400,7 @@
 
                 const pressed = gp.buttons.some(b => b.pressed);
                 if (pressed && !padPressed && !isGameActive && !paused && document.getElementById('loading-overlay').classList.contains('hidden') && (performance.now()-gameOverTimestamp>1000)) {
-                    if(!document.getElementById('start-overlay').classList.contains('hidden'))openStageSelect();
+                    if(!document.getElementById('start-overlay').classList.contains('hidden'))selectStage(0);
                     else if(!document.getElementById('gameover-overlay').classList.contains('hidden'))startNewGame();
                 }
                 padPressed = pressed;
@@ -1986,7 +1986,8 @@
             updateAiToggleButton();
             if (isAiEnabled && !aiClassifier && !isAiLoading) window.loadAiModel?.();
         });
-        document.getElementById('btn-start-game').addEventListener('click',openStageSelect);
+        document.getElementById('btn-start-game').addEventListener('click',()=>selectStage(0));
+        document.getElementById('btn-stage-select').addEventListener('click',openStageSelect);
         document.getElementById('stage-back').onclick=()=>{document.getElementById('stage-overlay').classList.add('hidden');document.getElementById('start-overlay').classList.remove('hidden');};
         document.getElementById('next-stage').onclick=()=>{if(stageIndex<stages.length-1)selectStage(stageIndex+1);};
         document.getElementById('btn-challenge').addEventListener('click',()=>{gameMode='challenge';startNewGame();});

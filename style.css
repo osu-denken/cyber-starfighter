@@ -30,3 +30,5 @@
 #loading-overlay{background:#030711;z-index:30}#loading-overlay main{text-align:center}#loading-bar{display:block;width:0;height:100%;background:#78e9f5;transition:width .2s}#loading-skip[hidden]{display:none!important}#loading-skip{margin-top:20px}
 
 #target-lock,#missile-status{display:none;position:fixed;z-index:4;pointer-events:none;color:#ffdb87;font-size:11px} .playing #target-lock:not([hidden]){display:grid;place-items:center;width:58px;height:58px;border:1px solid #ffdb87;transform:translate(-50%,-50%);border-radius:8px;text-shadow:0 1px 4px #000}.playing #missile-status:not([hidden]){display:block;left:50%;top:calc(50% + 48px);transform:translateX(-50%);text-shadow:0 1px 4px #000}
+
+.title-modes{display:grid;grid-template-columns:1fr 1fr;gap:8px;width:100%}.title-modes button{width:100%;min-width:0;font-size:clamp(11px,3vw,14px);padding:12px 6px}
