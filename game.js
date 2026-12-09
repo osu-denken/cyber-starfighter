@@ -57,14 +57,12 @@
         function damageWingman(){if(!aiWingman||wingmanInvulnerable>0)return;wingmanHP=Math.max(0,wingmanHP-15);wingmanInvulnerable=45;createExplosion(aiWingman.position,0xb8a2ff);if(!wingmanHP){removeAiWingman();radio('僚機が撃墜された。次のエリアで復帰する。',false);}else if(wingmanHP<=30)radio('損傷が大きい。回避を優先する。');}
         let radioUntil=0;
         function radio(message,generate=true){
-            const el=document.getElementById('mission-radio');
-            const seq=++radioSequence;
-            if(localStorage.getItem('cyber-dialogue')==='true'){
+            const el=document.getElementById('mission-radio'),seq=++radioSequence;
+            const show=line=>{if(seq!==radioSequence||!isGameActive)return;el.textContent=(isAiEnabled&&wingmanHP>0?'AI：':'管制：')+line;el.hidden=false;radioUntil=performance.now()+6500;};
+            if(localStorage.getItem('cyber-dialogue')==='true'&&isAiEnabled&&generate&&wingmanHP>0&&window.generateDialogue){
                 el.hidden=true;el.textContent='';
-                if(isAiEnabled&&generate&&wingmanHP>0)window.generateDialogue?.(message).then(line=>{if(line&&seq===radioSequence&&isGameActive){el.textContent='AI：'+line;el.hidden=false;radioUntil=performance.now()+6500;}}).catch(()=>{});
-                return;
-            }
-            el.textContent=(isAiEnabled?'AI：':'管制：')+message;el.hidden=false;radioUntil=performance.now()+6500;
+                window.generateDialogue(message).then(line=>show(line||message)).catch(()=>show(message));
+            }else show(message);
         }
         function addStructure(p,kind){
             const group=new THREE.Group();group.position.copy(p);routeWorld.add(group);
