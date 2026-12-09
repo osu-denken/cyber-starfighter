@@ -1332,7 +1332,7 @@
             wave = 1; waveDelay = 0;
             wingmanCommand = 0; currentTacticMode = 'BALANCED'; lastAiEvalTime = 0;
             commandButton.textContent = '僚機の戦術：自動';
-            trainingStep = trainingEnabled.checked ? 0 : -1; trainingHold=0;
+            trainingStep = (gameMode==='stage'&&stageIndex===0)||trainingEnabled.checked ? 0 : -1; trainingHold=0;
             trainingPanel.hidden=trainingStep<0;
             if(trainingStep<0)beginMission();else {updateWaveHUD();showLesson();}
 
