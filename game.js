@@ -58,8 +58,13 @@
         let radioUntil=0;
         function radio(message,generate=true){
             const el=document.getElementById('mission-radio');
+            const seq=++radioSequence;
+            if(localStorage.getItem('cyber-dialogue')==='true'){
+                el.hidden=true;el.textContent='';
+                if(isAiEnabled&&generate&&wingmanHP>0)window.generateDialogue?.(message).then(line=>{if(line&&seq===radioSequence&&isGameActive){el.textContent='AI：'+line;el.hidden=false;radioUntil=performance.now()+6500;}}).catch(()=>{});
+                return;
+            }
             el.textContent=(isAiEnabled?'AI：':'管制：')+message;el.hidden=false;radioUntil=performance.now()+6500;
-            const seq=++radioSequence;if(generate&&isAiEnabled&&wingmanHP>0)window.generateDialogue?.(message).then(line=>{if(line&&seq===radioSequence&&isGameActive&&performance.now()<radioUntil){el.textContent='AI：'+line;radioUntil=performance.now()+4500;}}).catch(()=>{});
         }
         function addStructure(p,kind){
             const group=new THREE.Group();group.position.copy(p);routeWorld.add(group);
@@ -1283,7 +1288,28 @@
                 if(trainingStep>=lessons.length)finishTraining();else showLesson();
             }
         }
+        const exhibitionToggle=document.getElementById('exhibition-enabled');
+        exhibitionToggle.checked=localStorage.getItem('cyber-exhibition')==='true';
+        exhibitionToggle.onchange=()=>localStorage.setItem('cyber-exhibition',String(exhibitionToggle.checked));
+        let lastActivity=performance.now(), exhibitionElapsed=0;
+        function noteActivity(){lastActivity=performance.now();}
+        for(const event of ['keydown','pointerdown','pointermove','touchstart'])window.addEventListener(event,noteActivity,{passive:true});
+        function returnToTitle(){
+            paused=false;isGameActive=false;isGameOver=false;radioSequence++;clearInput();
+            document.body.classList.remove('playing');
+            for(const id of ['pause-overlay','gameover-overlay','stage-overlay','ranking-overlay'])document.getElementById(id).classList.add('hidden');
+            document.getElementById('mission-radio').hidden=true;
+            document.getElementById('start-overlay').classList.remove('hidden');noteActivity();
+        }
+        function rankings(){try{return JSON.parse(localStorage.getItem('cyber-rankings')||'{}')||{};}catch{return {};}}
+        function rankingKey(){return gameMode==='stage'?'stage-'+stageIndex:'challenge';}
+        function saveRanking(){const all=rankings(),key=rankingKey();const list=Array.isArray(all[key])?all[key]:[];list.push({score,kills:killsCount});all[key]=list.sort((a,b)=>b.score-a.score||b.kills-a.kills).slice(0,10);localStorage.setItem('cyber-rankings',JSON.stringify(all));}
+        function renderRanking(){const key=document.getElementById('ranking-mode').value,list=rankings()[key]||[],el=document.getElementById('ranking-list');el.replaceChildren();list.forEach((r,i)=>{const li=document.createElement('li');li.textContent=(i+1)+'位　'+r.score+' pt　撃破 '+r.kills;el.append(li);});if(!list.length){const li=document.createElement('li');li.textContent='記録なし';el.append(li);}}
+        document.getElementById('open-ranking').onclick=()=>{renderRanking();document.getElementById('start-overlay').classList.add('hidden');document.getElementById('ranking-overlay').classList.remove('hidden');};
+        document.getElementById('ranking-mode').onchange=renderRanking;
+        document.getElementById('ranking-back').onclick=returnToTitle;
         function startNewGame() {
+            noteActivity();exhibitionElapsed=0;
             initAudio();
             clearRouteWorld();routeIndex=0;routeFighting=false;arenaDecor.visible=gameMode==='challenge';
             document.getElementById('mission-radio').hidden=true;
@@ -1348,6 +1374,7 @@
         function endGame(reasonTitle = 'TIME UP!') {
             isGameActive = false;
             isGameOver = true;
+            saveRanking();noteActivity();radioSequence++;
             document.body.classList.remove('playing');
             const bestKey=gameMode==='stage'?'cyber-stage-best-'+stageIndex:'cyber-best';
             document.getElementById('next-stage').hidden=!(gameMode==='stage'&&reasonTitle==='MISSION COMPLETE'&&stageIndex<stages.length-1);
@@ -1457,6 +1484,7 @@
             if (keys['ShiftLeft'] || keys['ShiftRight'] || keys['KeyB']) isBoosting = true;
             if (keys['Space']) isFiring = true;
 
+            if(Math.abs(moveX)+Math.abs(moveZ)+Math.abs(moveY)+Math.abs(lookX)+Math.abs(lookY)>.15||isFiring||isBoosting)noteActivity();
             updateTraining(moveX,moveZ,moveY,lookX,lookY,isFiring,isBoosting);
             // ブースターエネルギー消費＆自動チャージ計算
             if (unlimitedBoostTimer > 0) {
@@ -1655,6 +1683,7 @@
         function animate(now) {
             requestAnimationFrame(animate);
             const step=1000/60;
+            if(exhibitionToggle.checked&&!document.hidden&&((isGameActive||paused)&&now-lastActivity>60000||isGameOver&&now-lastActivity>20000))returnToTitle();
             if(paused||document.hidden){lastFrameTime=now;return;}
             if(now-lastFrameTime<step-.5)return;
             const steps=Math.min(5,Math.max(1,Math.floor((now-lastFrameTime+.5)/step)));
@@ -1665,6 +1694,7 @@
         function simulate(now){
             const deltaSec=1/60;
             if(wingmanInvulnerable>0)wingmanInvulnerable--;
+            if(exhibitionToggle.checked&&isGameActive&&trainingStep<0&&gameMode==='stage'){exhibitionElapsed+=deltaSec;if(exhibitionElapsed>=300){endGame('TIME UP!');return;}}
             // ウェーブ進行・制限時間
             if(isGameActive&&trainingStep<0&&gameMode==='stage')updateRoute();
             if (isGameActive && trainingStep < 0 && gameMode==='challenge' && targets.length === 0) {
@@ -2022,7 +2052,8 @@ document.addEventListener('visibilitychange',()=>{if(document.hidden&&isGameActi
 for(const el of document.querySelectorAll('.stick')){let id=null;const v=touch[el.dataset.stick];const update=e=>{const r=el.getBoundingClientRect();let x=(e.clientX-r.left-r.width/2)/(r.width*.35),y=(e.clientY-r.top-r.height/2)/(r.height*.35);const d=Math.max(1,Math.hypot(x,y));v.x=x/d;v.y=y/d;el.firstElementChild.style.transform=`translate(${v.x*30}px,${v.y*30}px)`;};el.onpointerdown=e=>{if(id!==null)return;id=e.pointerId;el.setPointerCapture(id);update(e);};el.onpointermove=e=>{if(e.pointerId===id)update(e);};el.onlostpointercapture=el.onpointerup=el.onpointercancel=e=>{if(e.pointerId!==id)return;id=null;v.x=v.y=0;el.firstElementChild.style.transform='';};}
 for(const el of document.querySelectorAll('[data-key]')){el.onpointerdown=e=>{el.setPointerCapture(e.pointerId);keys[el.dataset.key]=true;};el.onpointerup=el.onpointercancel=el.onlostpointercapture=()=>keys[el.dataset.key]=false;}
 document.getElementById('resume').onclick=togglePause;
-document.getElementById('home').onclick=()=>{paused=false;isGameActive=false;document.getElementById('pause-overlay').classList.add('hidden');document.getElementById('start-overlay').classList.remove('hidden');};
+document.getElementById('home').onclick=returnToTitle;
+document.getElementById('result-home').onclick=returnToTitle;
 
 boot();
     
