@@ -1,7 +1,7 @@
 export function createPlayerState(id, hp = 100, Vector3) {
     return {
         id, hp, invulnerable:0, rescuePoint:null, rescueTicks:0,
-        ship:null,
+        ship:null, boost:100, overheat:false, turbo:0,
         position:new Vector3(0,4,18),
         velocity:new Vector3(0,0,0),
         yaw:0, pitch:0, speed:0.35, boostMultiplier:2.35, shootCooldown:0
@@ -42,4 +42,24 @@ export function advanceFlight(player,input,stage,Vector3) {
         rotation.order='YXZ';rotation.y=player.yaw;rotation.x=player.pitch;
         rotation.z+=((-x*.48+input.lookX*.25)-rotation.z)*.18;
     }
+}
+
+export function updatePlayerBoost(player, requested, max=100) {
+    if(player.turbo>0){
+        player.turbo--;
+        player.boost=max;
+        player.overheat=false;
+    }
+    const active=!!requested&&!player.overheat&&player.boost>0;
+    let overheated=false;
+    if(active){
+        if(player.turbo<=0){
+            player.boost=Math.max(0,player.boost-.85);
+            if(player.boost===0){player.overheat=true;overheated=true;}
+        }
+    }else{
+        player.boost=Math.min(max,player.boost+.55);
+        if(player.overheat&&player.boost>=35)player.overheat=false;
+    }
+    return {active,overheated};
 }

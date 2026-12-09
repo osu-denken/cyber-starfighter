@@ -1,4 +1,4 @@
-const {connectedPads,controllerSources,remotePad,sourcePad,sourceConnected,stages,rankings,addRanking,renameRanking,createResourceManager,applyDamage,updateRescue,resetRescue,createPlayerState,advanceFlight}=window.cyberGameModules;
+const {connectedPads,controllerSources,remotePad,sourcePad,sourceConnected,stages,rankings,addRanking,renameRanking,createResourceManager,applyDamage,updateRescue,resetRescue,createPlayerState,advanceFlight,updatePlayerBoost}=window.cyberGameModules;
 
         /**
          * 3D Gamepad Tester & Cyber Starfighter
@@ -179,9 +179,9 @@ const {connectedPads,controllerSources,remotePad,sourcePad,sourceConnected,stage
 
         // ブースターエネルギー管理
         const MAX_BOOST = 100;
-        let boostEnergy = MAX_BOOST;
-        let boostOverheat = false;
-        let unlimitedBoostTimer = 0;
+        
+        
+        
 
         let audioInitialized = false;
         let shootSynth, hitSynth, explosionSynth, damageSynth, pickupSynth;
@@ -287,7 +287,7 @@ const {connectedPads,controllerSources,remotePad,sourcePad,sourceConnected,stage
             const situationText =
                 `Starfighter shield health is ${humanPlayers[0].hp} percent. ` +
                 `Remaining mission time is ${Math.ceil(timeLeft)} seconds. ` +
-                `Boost energy is ${Math.round(boostEnergy)} percent. ` +
+                `Boost energy is ${Math.round(humanPlayers[0].boost)} percent. ` +
                 `Active enemy targets on radar: ${targets.length}.`;
 
             const candidateLabels = [
@@ -434,7 +434,7 @@ const {connectedPads,controllerSources,remotePad,sourcePad,sourceConnected,stage
         }
 
         // --- Three.js 3D空間のセットアップ ---
-        let arenaDecor, starField,coop=false,coopCamera=null,coopPads=[],coopBoost=100;
+        let arenaDecor, starField,coop=false,coopCamera=null,coopPads=[];
         function spawnCoop(){if(!coop||humanPlayers[1].ship||humanPlayers[1].hp<=0)return;humanPlayers[1].velocity=new THREE.Vector3();humanPlayers[1].ship=humanPlayers[0].ship.clone(true);humanPlayers[1].ship.visible=true;humanPlayers[1].ship.position.set(0,0,0);humanPlayers[1].ship.rotation.set(0,0,0);humanPlayers[1].ship.scale.set(1,1,1);const originals=new Map();humanPlayers[1].ship.traverse(o=>{if(o.isLight){o.color.setHex(0x55ddba);o.intensity=1.8;}if(!o.isMesh)return;o.geometry=o.geometry.clone();const old=o.material;if(!originals.has(old)){const m=old.clone();if(m.color&&[0x38bdf8,0x62f5ff,0x0284c7].includes(m.color.getHex()))m.color.setHex(0x55ddba);if(m.emissive&&m.emissive.getHex()!==0)m.emissive.setHex(0x087e68);if(m.specular&&m.specular.getHex()===0x38bdf8)m.specular.setHex(0x55ddba);originals.set(old,m);}o.material=originals.get(old);if(o.geometry.type==='SphereGeometry'&&o.material.wireframe){o.material.opacity=0;o.name='coop-shield';}if(o.geometry.type==='ConeGeometry'&&o.material.transparent&&o.material.type==='MeshBasicMaterial'){o.name='coop-flame';o.scale.set(1,1,1);o.material.opacity=.85;}});humanPlayers[1].ship.position.copy(humanPlayers[0].ship.position).add(new THREE.Vector3(-4,1.5,2));scene.add(humanPlayers[1].ship);}
         function removeCoop(){if(humanPlayers[1].ship){retireObject(humanPlayers[1].ship);humanPlayers[1].ship=null;}}
         function fireCoopLaser(target){if(!humanPlayers[1].ship)return;playSound('shoot');const geo=new THREE.CylinderGeometry(.08,.08,2.8,8);geo.rotateX(Math.PI/2);const laser=new THREE.Mesh(geo,new THREE.MeshBasicMaterial({color:0x55ddba}));laser.position.copy(humanPlayers[1].ship.position);const dir=target.sub(humanPlayers[1].ship.position).normalize();laser.quaternion.setFromUnitVectors(new THREE.Vector3(0,0,-1),dir);laser.userData={velocity:dir.multiplyScalar(2),life:75,owner:1};scene.add(laser);lasers.push(laser);}
@@ -445,7 +445,7 @@ const {connectedPads,controllerSources,remotePad,sourcePad,sourceConnected,stage
         function routeInstruction(position){if(gameMode!=='stage'||!position||!routePoints[routeIndex])return '';const p=routePoints[routeIndex],distance=Math.round(position.distanceTo(p));const ahead=routePoints.slice(routeIndex+1).some(q=>position.distanceTo(q)<35)||position.z<p.z-65;return ahead?'先行しすぎ — '+routeNames[routeIndex]+'へ戻れ（'+distance+' m）':routeFighting?'敵部隊を撃破せよ':routeNames[routeIndex]+'へ向かえ（'+distance+' m）';}
  function drawSharedRadar(ctx,position,yaw,other,accent){ctx.clearRect(0,0,160,160);if(!position)return;ctx.strokeStyle='#82d7e64d';ctx.lineWidth=1;for(const r of [25,50,75]){ctx.beginPath();ctx.arc(80,80,r,0,Math.PI*2);ctx.stroke();}ctx.beginPath();ctx.moveTo(5,80);ctx.lineTo(155,80);ctx.moveTo(80,5);ctx.lineTo(80,155);ctx.stroke();const dot=(o,color,r)=>{if(!o)return;const p=o.position.clone().sub(position).applyAxisAngle(new THREE.Vector3(0,1,0),-yaw);const scale=75/Math.max(65,Math.hypot(p.x,p.z));ctx.fillStyle=color;ctx.beginPath();ctx.arc(80+p.x*scale,80+p.z*scale,r,0,Math.PI*2);ctx.fill();};targets.forEach(t=>dot(t,t.userData.isBoss?'#ffbd67':t.userData.interceptor?'#60e6bc':'#ff647f',t.userData.isBoss?5:3));dot(other,accent==='#55ddba'?'#78e9f5':'#55ddba',3);dot(aiWingman,'#b8a2ff',3);if(humanPlayers[1].rescuePoint)dot({position:humanPlayers[1].rescuePoint},'#55ddba',5);if(humanPlayers[0].rescuePoint)dot({position:humanPlayers[0].rescuePoint},'#78e9f5',5);dropItems.forEach(d=>dot(d,d.userData.type==='heal'?'#60e6bc':d.userData.type==='boost'?'#67c9ff':'#facc15',2.5));if(gameMode==='stage'&&routePoints[routeIndex])dot({position:routePoints[routeIndex]},'#fff',4);ctx.fillStyle=accent;ctx.beginPath();ctx.moveTo(80,74);ctx.lineTo(76,85);ctx.lineTo(84,85);ctx.closePath();ctx.fill();}
  function updateSplitHUD(){
- const layer=document.getElementById('split-labels');layer.hidden=!coop||!isGameActive;const panel=document.getElementById('split-status');panel.hidden=layer.hidden;if(layer.hidden||!coopCamera)return;if(!panel.children.length){for(let i=0;i<2;i++){const el=document.createElement('div');el.className='split-player p'+(i+1);el.innerHTML='<strong>'+(i+1)+'P</strong><small>SHIELD <b></b></small><div class="track"><i></i></div><small>BOOST <b></b></small><div class="track"><i></i></div><p></p>';panel.append(el);}}for(const [i,hp,boost,pos] of [[0,humanPlayers[0].hp,boostEnergy,humanPlayers[0].hp>0?humanPlayers[0].ship.position:null],[1,humanPlayers[1].hp,coopBoost,humanPlayers[1].ship?.position]]){const el=panel.children[i];let hint=el.querySelector('.split-guide');if(!hint){hint=document.createElement('small');hint.className='split-guide';el.append(hint);}const step=i?coopGuideStep:guideStep;const enabled=i?(guideEnabled||coopGuideStep>0&&coopGuideStep<7):guideEnabled;const source=coopPads[i];hint.hidden=!enabled||step<0||step>=7;hint.textContent=hint.hidden?'':(source?.type==='remote'?['MOVEで移動','AIMで照準','上昇 / 下降','BOOSTで加速','FIREで射撃','MISSILEで攻撃','アイテムに接近']:['左スティックで移動','右スティックで照準','L1 / R1で上下移動','L2で加速','R2で射撃','L3でミサイル','アイテムに接近'])[step];const nums=el.querySelectorAll('b'),bars=el.querySelectorAll('.track i');nums[0].textContent=Math.round(hp)+'%';nums[1].textContent=Math.round(boost)+'%';bars[0].style.width=hp+'%';bars[1].style.width=boost+'%';el.querySelector('p').textContent=pos?routeInstruction(pos):'撃墜 — '+(i===0?'2P':'1P')+'を観戦中';if(i===1&&humanPlayers[0].rescuePoint&&humanPlayers[1].ship)el.querySelector('p').textContent='1P救援地点 '+Math.round(humanPlayers[1].ship.position.distanceTo(humanPlayers[0].rescuePoint))+' m / 救援 '+Math.floor(humanPlayers[0].rescueTicks/180*100)+'%';if(i===0&&humanPlayers[1].rescuePoint&&!humanPlayers[1].ship)el.querySelector('p').textContent='2P救援地点 '+Math.round(humanPlayers[0].ship.position.distanceTo(humanPlayers[1].rescuePoint))+' m'+(humanPlayers[1].rescueTicks?' / 救援 '+Math.floor(humanPlayers[1].rescueTicks/180*100)+'%':'');}
+ const layer=document.getElementById('split-labels');layer.hidden=!coop||!isGameActive;const panel=document.getElementById('split-status');panel.hidden=layer.hidden;if(layer.hidden||!coopCamera)return;if(!panel.children.length){for(let i=0;i<2;i++){const el=document.createElement('div');el.className='split-player p'+(i+1);el.innerHTML='<strong>'+(i+1)+'P</strong><small>SHIELD <b></b></small><div class="track"><i></i></div><small>BOOST <b></b></small><div class="track"><i></i></div><p></p>';panel.append(el);}}for(const [i,hp,boost,pos] of [[0,humanPlayers[0].hp,humanPlayers[0].boost,humanPlayers[0].hp>0?humanPlayers[0].ship.position:null],[1,humanPlayers[1].hp,humanPlayers[1].boost,humanPlayers[1].ship?.position]]){const el=panel.children[i];let hint=el.querySelector('.split-guide');if(!hint){hint=document.createElement('small');hint.className='split-guide';el.append(hint);}const step=i?coopGuideStep:guideStep;const enabled=i?(guideEnabled||coopGuideStep>0&&coopGuideStep<7):guideEnabled;const source=coopPads[i];hint.hidden=!enabled||step<0||step>=7;hint.textContent=hint.hidden?'':(source?.type==='remote'?['MOVEで移動','AIMで照準','上昇 / 下降','BOOSTで加速','FIREで射撃','MISSILEで攻撃','アイテムに接近']:['左スティックで移動','右スティックで照準','L1 / R1で上下移動','L2で加速','R2で射撃','L3でミサイル','アイテムに接近'])[step];const nums=el.querySelectorAll('b'),bars=el.querySelectorAll('.track i');nums[0].textContent=Math.round(hp)+'%';nums[1].textContent=Math.round(boost)+'%';bars[0].style.width=hp+'%';bars[1].style.width=boost+'%';el.querySelector('p').textContent=pos?routeInstruction(pos):'撃墜 — '+(i===0?'2P':'1P')+'を観戦中';if(i===1&&humanPlayers[0].rescuePoint&&humanPlayers[1].ship)el.querySelector('p').textContent='1P救援地点 '+Math.round(humanPlayers[1].ship.position.distanceTo(humanPlayers[0].rescuePoint))+' m / 救援 '+Math.floor(humanPlayers[0].rescueTicks/180*100)+'%';if(i===0&&humanPlayers[1].rescuePoint&&!humanPlayers[1].ship)el.querySelector('p').textContent='2P救援地点 '+Math.round(humanPlayers[0].ship.position.distanceTo(humanPlayers[1].rescuePoint))+' m'+(humanPlayers[1].rescueTicks?' / 救援 '+Math.floor(humanPlayers[1].rescueTicks/180*100)+'%':'');}
  for(const [view,cam] of [[0,camera],[1,coopCamera]]){cam.updateMatrixWorld(true);const marker=document.getElementById('split-goal-'+view),pos=view?humanPlayers[1].ship?.position:humanPlayers[0].hp>0?humanPlayers[0].ship.position:null,goal=(view?humanPlayers[0].rescuePoint:humanPlayers[1].rescuePoint)||routePoints[routeIndex];marker.hidden=(gameMode!=='stage'&&!(view?humanPlayers[0].rescuePoint:humanPlayers[1].rescuePoint))||!pos||!goal;if(!marker.hidden){const local=goal.clone().applyMatrix4(cam.matrixWorldInverse),p=goal.clone().project(cam);const visible=local.z<0&&Math.abs(p.x)<.85&&Math.abs(p.y)<.75;let x=p.x,y=p.y;if(!visible){x=local.x;y=local.y;if(local.z>=0&&Math.abs(x)+Math.abs(y)<.01)y=-1;const scale=Math.max(Math.abs(x)/.85,Math.abs(y)/.75,.001);x/=scale;y/=scale;}marker.style.left=(view*50+(x+1)*25)+'%';marker.style.top=((1-y)*50)+'%';marker.style.transform='translate(-50%,-50%) rotate('+(visible?0:Math.atan2(x,y)*180/Math.PI)+'deg)';marker.textContent=visible?'◇':'▲';marker.classList.toggle('returning',routeInstruction(pos).startsWith('先行'));marker.hidden=routeFighting&&!routeInstruction(pos).startsWith('先行')&&!(view?humanPlayers[0].rescuePoint:humanPlayers[1].rescuePoint);if(view?humanPlayers[0].rescuePoint:humanPlayers[1].rescuePoint){marker.classList.add('returning');marker.textContent=visible?'＋':'▲';}}for(const [key,unit,hp] of [['p1',humanPlayers[0].hp>0?humanPlayers[0].ship:null,humanPlayers[0].hp],['p2',humanPlayers[1].ship,humanPlayers[1].hp],['ai',aiWingman,wingmanHP]]){const el=document.getElementById('split-'+view+'-'+key);el.hidden=!unit;if(!unit)continue;const p=unit.position.clone().add(new THREE.Vector3(0,1.5,0)).project(cam);el.hidden=p.z< -1||p.z>1||Math.abs(p.x)>1||Math.abs(p.y)>1;if(!el.hidden){el.style.left=(view*50+(p.x+1)*25)+'%';el.style.top=((1-p.y)*50)+'%';el.textContent=({p1:'1P',p2:'2P',ai:'AI'})[key]+' '+hp+'%';}}}
  for(const [i,cam,target,cooldown,alive] of [[0,camera,lockedTarget,missileCooldown,humanPlayers[0].hp>0],[1,coopCamera,coopLockedTarget,coopMissileCooldown,!!humanPlayers[1].ship]]){const marker=document.getElementById('split-lock-'+i),status=document.getElementById('split-missile-'+i);marker.hidden=true;status.hidden=!alive;status.textContent=cooldown>0?'MISSILE '+(cooldown/60).toFixed(1)+'s':target&&targets.includes(target)?'MISSILE READY':'MISSILE';if(alive&&target&&targets.includes(target)){const p=target.position.clone().project(cam);if(p.z>=-1&&p.z<=1&&Math.abs(p.x)<=1&&Math.abs(p.y)<=1){marker.style.left=(i*50+(p.x+1)*25)+'%';marker.style.top=((1-p.y)*50)+'%';marker.hidden=false;}}}
  drawSharedRadar(radarCtx,humanPlayers[0].ship.position,humanPlayers[0].yaw,humanPlayers[1].ship,'#78e9f5');drawSharedRadar(document.getElementById('coop-radar').getContext('2d'),humanPlayers[1].ship?.position,humanPlayers[1].yaw,humanPlayers[0].ship,'#55ddba');
@@ -453,9 +453,9 @@ const {connectedPads,controllerSources,remotePad,sourcePad,sourceConnected,stage
  let splitHudAt=0;
  function renderViews(){if(!coop){renderer.setScissorTest(false);renderer.setViewport(0,0,innerWidth,innerHeight);renderer.render(scene,camera);return;}if(!coopCamera)coopCamera=new THREE.PerspectiveCamera(65,1,.1,1000);const w=Math.floor(innerWidth/2),h=innerHeight;if(camera.aspect!==w/h){camera.aspect=w/h;camera.updateProjectionMatrix();}if(coopCamera.aspect!==(innerWidth-w)/h){coopCamera.aspect=(innerWidth-w)/h;coopCamera.updateProjectionMatrix();}const pos=humanPlayers[1].ship?.position||humanPlayers[0].ship.position;if(!humanPlayers[1].ship){humanPlayers[1].yaw=humanPlayers[0].yaw;humanPlayers[1].pitch=humanPlayers[0].pitch||0;}const offset=new THREE.Vector3(0,2,9).applyAxisAngle(new THREE.Vector3(1,0,0),humanPlayers[1].pitch*.6).applyAxisAngle(new THREE.Vector3(0,1,0),humanPlayers[1].yaw);coopCamera.position.copy(pos).add(offset);coopCamera.lookAt(pos.clone().add(new THREE.Vector3(0,0,-16).applyAxisAngle(new THREE.Vector3(1,0,0),humanPlayers[1].pitch).applyAxisAngle(new THREE.Vector3(0,1,0),humanPlayers[1].yaw)));renderer.setScissorTest(true);renderer.setViewport(0,0,w,h);renderer.setScissor(0,0,w,h);starField.position.copy(camera.position);renderer.render(scene,camera);renderer.setViewport(w,0,innerWidth-w,h);renderer.setScissor(w,0,innerWidth-w,h);starField.position.copy(coopCamera.position);renderer.render(scene,coopCamera);renderer.setScissorTest(false);if(performance.now()-splitHudAt>50){splitHudAt=performance.now();updateSplitHUD();}}
         function updateCoopMissile(gp){if(coopMissileCooldown>0)coopMissileCooldown--;coopLockedTarget=null;const forward=new THREE.Vector3(0,0,-1).applyAxisAngle(new THREE.Vector3(1,0,0),humanPlayers[1].pitch).applyAxisAngle(new THREE.Vector3(0,1,0),humanPlayers[1].yaw);let best=.88;for(const t of targets){const delta=t.position.clone().sub(humanPlayers[1].ship.position);if(delta.lengthSq()>10000||delta.lengthSq()<.001)continue;const alignment=delta.normalize().dot(forward);if(alignment>best){best=alignment;coopLockedTarget=t;}}if(!gp.buttons[10]?.pressed||!coopLockedTarget||coopMissileCooldown>0)return;coopMissileCooldown=180;coopGuideMissile=true;const m=new THREE.Mesh(new THREE.CylinderGeometry(.14,.24,1.8,8).rotateX(Math.PI/2),new THREE.MeshBasicMaterial({color:0xffd477}));m.position.copy(humanPlayers[1].ship.position);m.userData={velocity:forward.multiplyScalar(1.3),life:150,target:coopLockedTarget,damage:4,owner:1};scene.add(m);lasers.push(m);playSound('shoot');noteActivity();}
-        let coopTurbo=0;
+        
         function reviveP1(hp){humanPlayers[0].hp=hp;humanPlayers[0].rescuePoint=null;humanPlayers[0].rescueTicks=0;humanPlayers[0].position.copy(humanPlayers[1].ship.position).add(new THREE.Vector3(4,1,2));humanPlayers[0].velocity.set(0,0,0);humanPlayers[0].ship.position.copy(humanPlayers[0].position);humanPlayers[0].ship.visible=true;humanPlayers[0].invulnerable=120;updatePlayerHPUI();}
-        function updateCoop(){if(!coop||!isGameActive||!humanPlayers[1].ship)return;const gp=sourcePad(coopPads[1]);if(!gp){humanPlayers[1].velocity.set(0,0,0);return;}const dz=v=>Math.abs(v||0)<.14?0:v;const pressed=i=>!!gp.buttons[i]?.pressed;if(coopTurbo>0)coopTurbo--;const boost=(pressed(6)||pressed(2))&&(coopBoost>1||coopTurbo>0);coopBoost=coopTurbo>0?100:THREE.MathUtils.clamp(coopBoost+(boost?-.85:.55),0,100);
+        function updateCoop(){if(!coop||!isGameActive||!humanPlayers[1].ship)return;const gp=sourcePad(coopPads[1]);if(!gp){humanPlayers[1].velocity.set(0,0,0);return;}const dz=v=>Math.abs(v||0)<.14?0:v;const pressed=i=>!!gp.buttons[i]?.pressed;const boost=updatePlayerBoost(humanPlayers[1],pressed(6)||pressed(2),MAX_BOOST).active;
 const p=humanPlayers[1],v=new THREE.Vector3(dz(gp.axes[0])+Number(pressed(15))-Number(pressed(14)),Number(pressed(5))-Number(pressed(4)),dz(gp.axes[1])+Number(pressed(13))-Number(pressed(12)));
 if(boost&&v.lengthSq()<.01)v.z=-1;
 p.position.copy(p.ship.position);
@@ -1050,7 +1050,7 @@ humanPlayers[1].ship.traverse(o=>{if(o.name==='coop-flame'){o.scale.z=boost?2.2:
             if(boostTrails.length>=20)return;
             const ringGeo = new THREE.RingGeometry(0.55, 0.75, 16);
             const ringMat = new THREE.MeshBasicMaterial({
-                color: unlimitedBoostTimer > 0 ? 0xfacc15 : 0x38bdf8,
+                color: humanPlayers[0].turbo > 0 ? 0xfacc15 : 0x38bdf8,
                 side: THREE.DoubleSide,
                 transparent: true,
                 opacity: 0.65
@@ -1237,14 +1237,14 @@ humanPlayers[1].ship.traverse(o=>{if(o.name==='coop-flame'){o.scale.z=boost?2.2:
         function updateBoostUI() {
             const boostBar = document.getElementById('boost-bar');
             const boostText = document.getElementById('boost-text');
-            const pct = Math.round(boostEnergy);
+            const pct = Math.round(humanPlayers[0].boost);
             boostBar.style.width = `${pct}%`;
 
-            if (unlimitedBoostTimer > 0) {
+            if (humanPlayers[0].turbo > 0) {
                 boostText.textContent = 'MAX!!';
                 boostText.className = 'font-cyber text-xs font-bold text-amber-300 animate-pulse';
                 boostBar.className = 'h-full bg-gradient-to-r from-amber-400 to-yellow-300 transition-all duration-75';
-            } else if (boostOverheat) {
+            } else if (humanPlayers[0].overheat) {
                 boostText.textContent = 'CHARGE';
                 boostText.className = 'font-cyber text-xs font-bold text-rose-400 animate-pulse';
                 boostBar.className = 'h-full bg-rose-500 transition-all duration-75';
@@ -1342,7 +1342,7 @@ humanPlayers[1].ship.traverse(o=>{if(o.name==='coop-flame'){o.scale.z=boost?2.2:
             paused = false; document.body.classList.add('playing');
             document.getElementById('pause-overlay').classList.add('hidden');
             humanPlayers[0].shootCooldown = 0;
-            removeCoop();if(coop){humanPlayers[1].yaw=0;humanPlayers[1].pitch=0;humanPlayers[1].shootCooldown=0;coopBoost=100;coopTurbo=0;}if(!isAiEnabled)removeAiWingman();restoreWingman(true);radioSequence++;radioGeneration=null;
+            removeCoop();if(coop){humanPlayers[1].yaw=0;humanPlayers[1].pitch=0;humanPlayers[1].shootCooldown=0;humanPlayers[1].boost=100;humanPlayers[1].turbo=0;humanPlayers[1].overheat=false;}if(!isAiEnabled)removeAiWingman();restoreWingman(true);radioSequence++;radioGeneration=null;
             lockedTarget=null;missileCooldown=0;coopLockedTarget=null;coopMissileCooldown=0;
             particles.forEach(p => retireObject(p)); particles = [];
             humanPlayers[0].position.set(0,4,18);humanPlayers[0].velocity.set(0,0,0);humanPlayers[0].yaw=0;humanPlayers[0].pitch=0;humanPlayers[0].ship.position.copy(humanPlayers[0].position);if(humanPlayers[1].ship)humanPlayers[1].ship.position.copy(humanPlayers[0].ship.position).add(new THREE.Vector3(-4,1.5,2));if(aiWingman)aiWingman.position.copy(humanPlayers[0].ship.position).add(new THREE.Vector3(4,1.5,2));clearInput();
@@ -1351,9 +1351,9 @@ humanPlayers[1].ship.traverse(o=>{if(o.name==='coop-flame'){o.scale.z=boost?2.2:
             timeLeft = GAME_DURATION;
             humanPlayers[0].hp = MAX_PLAYER_HP;
             humanPlayers[0].invulnerable = 0;
-            boostEnergy = MAX_BOOST;
-            boostOverheat = false;
-            unlimitedBoostTimer = 0;
+            humanPlayers[0].boost = MAX_BOOST;
+            humanPlayers[0].overheat = false;
+            humanPlayers[0].turbo = 0;
             isGameActive = true;
             isGameOver = false;
 
@@ -1534,36 +1534,10 @@ humanPlayers[1].ship.traverse(o=>{if(o.name==='coop-flame'){o.scale.z=boost?2.2:
             if(Math.abs(moveX)+Math.abs(moveZ)+Math.abs(moveY)+Math.abs(lookX)+Math.abs(lookY)>.15||isFiring||isBoosting)noteActivity();
             if(demoMode){const r=window.remoteInput;if(r&&performance.now()-r.time<300&&(r.fire||r.boost||r.missile||r.up||r.down||Math.abs(r.x)+Math.abs(r.z)+Math.abs(r.a)+Math.abs(r.b)>.3)){stopDemo();return;}let t=null,d=Infinity;for(const e of targets){const n=e.position.distanceToSquared(humanPlayers[0].position);if(n<d){d=n;t=e;}}if(t){const v=t.position.clone().sub(humanPlayers[0].position);const yaw=Math.atan2(-v.x,-v.z),pitch=Math.atan2(v.y,Math.hypot(v.x,v.z));const error=Math.atan2(Math.sin(yaw-humanPlayers[0].yaw),Math.cos(yaw-humanPlayers[0].yaw));lookX=THREE.MathUtils.clamp(-error/.045,-1,1);lookY=THREE.MathUtils.clamp((humanPlayers[0].pitch-pitch)/.035,-1,1);moveZ=d>400?-0.7:d<100?.6:0;moveX=Math.sin(performance.now()/900)*.5;moveY=THREE.MathUtils.clamp(v.y*.1,-.5,.5);isFiring=Math.abs(error)<.2;isBoosting=false;}}
             updateTraining(moveX,moveZ,moveY,lookX,lookY,isFiring,isBoosting);
-            // ブースターエネルギー消費＆自動チャージ計算
-            if (unlimitedBoostTimer > 0) {
-                unlimitedBoostTimer--;
-                boostEnergy = MAX_BOOST;
-                boostOverheat = false;
-            }
-
-            const hasMoveInput = (Math.abs(moveX) > 0.05 || Math.abs(moveZ) > 0.05 || Math.abs(moveY) > 0.05);
-            let activeBoost = false;
-
-            if (isBoosting && !boostOverheat && boostEnergy > 0) {
-                activeBoost = true;
-                // 入力がない状態でブーストを押した場合は前方へ自動ダッシュ！
-                if (!hasMoveInput) {
-                    moveZ = -1;
-                }
-                if (unlimitedBoostTimer <= 0) {
-                    boostEnergy = Math.max(0, boostEnergy - 0.85);
-                    if (boostEnergy <= 0) {
-                        boostOverheat = true;
-                        showToast('BOOSTER OVERHEAT! チャージ中...', 'bg-rose-500 text-white');
-                    }
-                }
-            } else {
-                // 非ブースト時は急速リチャージ
-                boostEnergy = Math.min(MAX_BOOST, boostEnergy + 0.55);
-                if (boostOverheat && boostEnergy >= 35) {
-                    boostOverheat = false;
-                }
-            }
+            const boostResult=updatePlayerBoost(humanPlayers[0],isBoosting,MAX_BOOST);
+            const activeBoost=boostResult.active;
+            if(activeBoost&&Math.abs(moveX)<=.05&&Math.abs(moveY)<=.05&&Math.abs(moveZ)<=.05)moveZ=-1;
+            if(boostResult.overheated)showToast('BOOSTER OVERHEAT! チャージ中...', 'bg-rose-500 text-white');
             updateBoostUI();
 
             advanceFlight(humanPlayers[0],{x:moveX,y:moveY,z:moveZ,lookX,lookY,boost:activeBoost},gameMode==='stage',THREE.Vector3);
@@ -1572,7 +1546,7 @@ humanPlayers[1].ship.traverse(o=>{if(o.name==='coop-flame'){o.scale.z=boost?2.2:
 
             // ブースト時のアフターバーナー炎＆スラスターエフェクト
             const flameScaleZ = activeBoost ? (2.1 + Math.random() * 0.7) : (0.8 + Math.random() * 0.25);
-            const flameColor = activeBoost ? (unlimitedBoostTimer > 0 ? 0xfacc15 : 0xf43f5e) : 0x38bdf8;
+            const flameColor = activeBoost ? (humanPlayers[0].turbo > 0 ? 0xfacc15 : 0xf43f5e) : 0x38bdf8;
             if (leftFlame && rightFlame) {
                 leftFlame.scale.set(activeBoost ? 1.45 : 1.0, activeBoost ? 1.45 : 1.0, flameScaleZ);
                 rightFlame.scale.set(activeBoost ? 1.45 : 1.0, activeBoost ? 1.45 : 1.0, flameScaleZ);
@@ -1650,7 +1624,7 @@ humanPlayers[1].ship.traverse(o=>{if(o.name==='coop-flame'){o.scale.z=boost?2.2:
             updateUnitLabel('wingman-label',isAiEnabled?aiWingman:null,1.6);
             document.getElementById('wingman-hp').style.width=wingmanHP+'%';document.getElementById('wingman-hp-text').textContent=wingmanHP+'%';
             document.getElementById('wingman-hud').hidden=!isAiEnabled;document.getElementById('wingman-hud-text').textContent=wingmanHP?wingmanHP+'%':'撃墜';
-            commandButton.hidden = !isAiEnabled;document.getElementById('coop-hp').textContent=humanPlayers[1].hp?humanPlayers[1].hp+'%':'撃墜・次エリアで復帰';document.getElementById('coop-boost').textContent=Math.round(coopBoost)+'%';document.getElementById('coop-connection').textContent=coop&&!sourceConnected(coopPads[1])?'2P コントローラー未接続':'';
+            commandButton.hidden = !isAiEnabled;document.getElementById('coop-hp').textContent=humanPlayers[1].hp?humanPlayers[1].hp+'%':'撃墜・次エリアで復帰';document.getElementById('coop-boost').textContent=Math.round(humanPlayers[1].boost)+'%';document.getElementById('coop-connection').textContent=coop&&!sourceConnected(coopPads[1])?'2P コントローラー未接続':'';
             const arrow = document.getElementById('enemy-direction');
             let nearest=null, distance=Infinity;
             for(const t of targets){const d=t.position.distanceToSquared(humanPlayers[0].ship.position);if(d<distance){nearest=t;distance=d;}}
@@ -1718,13 +1692,13 @@ humanPlayers[1].ship.traverse(o=>{if(o.name==='coop-flame'){o.scale.z=boost?2.2:
             if(humanPlayers[0].hp<=30&&!reactionCritical)event='自機のシールドが危険な水準まで低下した。回避を促す。';
             else if(humanPlayers[0].hp-reactionHP>=15)event='自機のシールドが回復した。';
             else if(killsCount-reactionKills>=2)event='プレイヤーが敵機を複数撃破した。健闘を称える。';
-            else if(reactionBoost-boostEnergy>=35)event='プレイヤーがブーストを多用している。';
+            else if(reactionBoost-humanPlayers[0].boost>=35)event='プレイヤーがブーストを多用している。';
             else if(aiWingman.position.distanceTo(humanPlayers[0].position)>45)event='自機と僚機の距離が開いている。合流を促す。';
             else if(!reactionIdle&&now-lastActivity>15000){event='プレイヤーからしばらく操作入力がない。様子を尋ねる。';reactionIdle=true;}
             if(now-lastActivity<2000)reactionIdle=false;
             if(humanPlayers[0].hp>45)reactionCritical=false;if(humanPlayers[0].hp<=30&&event)reactionCritical=true;
-            if(event){reactionAt=now;reactionHP=humanPlayers[0].hp;reactionKills=killsCount;reactionBoost=boostEnergy;radio(event,true,true);}
-            else{reactionHP=humanPlayers[0].hp<reactionHP?humanPlayers[0].hp:reactionHP;reactionBoost=Math.max(reactionBoost,boostEnergy);}
+            if(event){reactionAt=now;reactionHP=humanPlayers[0].hp;reactionKills=killsCount;reactionBoost=humanPlayers[0].boost;radio(event,true,true);}
+            else{reactionHP=humanPlayers[0].hp<reactionHP?humanPlayers[0].hp:reactionHP;reactionBoost=Math.max(reactionBoost,humanPlayers[0].boost);}
         }
         function simulate(now){
             observePlayer(now);updateMusic(now);updateStageHazards(now);
@@ -1962,9 +1936,9 @@ humanPlayers[1].ship.traverse(o=>{if(o.name==='coop-flame'){o.scale.z=boost?2.2:
                         createExplosion(item.position, 0x10b981);
                         showToast('SHIELD REPAIRED! (+30%)', 'bg-emerald-400 text-slate-950');
                     } else if (item.userData.type === 'boost') {
-                        if(second){coopBoost=100;coopTurbo=300;}else{boostEnergy = MAX_BOOST;
-                        boostOverheat = false;
-                        unlimitedBoostTimer = 300;} // 約5秒間ブースト無制限
+                        if(second){humanPlayers[1].boost=100;humanPlayers[1].turbo=300;humanPlayers[1].overheat=false;}else{humanPlayers[0].boost = MAX_BOOST;
+                        humanPlayers[0].overheat = false;
+                        humanPlayers[0].turbo = 300;} // 約5秒間ブースト無制限
                         updateBoostUI();
                         createExplosion(item.position, 0x06b6d4);
                         showToast('TURBO OVERDRIVE! (5秒間ブースト無制限)', 'bg-cyan-400 text-slate-950');
