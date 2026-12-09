@@ -121,7 +121,7 @@
             const line=new THREE.Line(new THREE.BufferGeometry().setFromPoints(path),new THREE.LineDashedMaterial({color:0x4fcbe7,dashSize:3,gapSize:6,transparent:true,opacity:.35}));line.computeLineDistances();routeWorld.add(line);
             for(let i=0;i<routePoints.length;i++){
                 const p=routePoints[i];
-                const gate=new THREE.Mesh(new THREE.TorusGeometry(11,.25,8,48),new THREE.MeshBasicMaterial({color:stages[stageIndex].color,transparent:true,opacity:.2}));
+                const gate=new THREE.Mesh(new THREE.TorusGeometry(11,.25,8,48),new THREE.MeshBasicMaterial({color:stages[stageIndex].color,transparent:true,opacity:i===0?.85:.3}));
                 gate.position.copy(p);routeWorld.add(gate);gate.userData.routeIndex=i;
                 if(i!==1)addStructure(p,i);
                 for(let j=0;j<(i===1?30:5);j++){
@@ -145,7 +145,7 @@
         function beginMission(){
             arenaDecor.visible=gameMode==='challenge';scene.fog.density=gameMode==='stage'?.0018:.005;
             if(gameMode==='challenge'){deployWave();return;}
-            routeIndex=0;routeFighting=false;buildRouteWorld();updateWaveHUD();radio(stages[stageIndex].name+'へ出撃。ゲートを目印に進もう。');
+            routeIndex=0;routeFighting=false;if(!routeWorld)buildRouteWorld();updateWaveHUD();radio(stages[stageIndex].name+'へ出撃。ゲートを目印に進もう。');
         }
         function updateRoute(){
             if(routeFighting){
@@ -1273,6 +1273,7 @@
             enemyBullets.forEach(b=>retireObject(b));enemyBullets=[];
             score=0;killsCount=0;document.getElementById('score-display').textContent='0';
             playerHP=MAX_PLAYER_HP;boostEnergy=MAX_BOOST;boostOverheat=false;updatePlayerHPUI();updateBoostUI();
+            if(gameMode==='stage'){playerState.position.set(0,4,18);playerState.velocity.set(0,0,0);playerState.yaw=0;playerState.pitch=0;playerDrone.position.copy(playerState.position);}
             beginMission();
         }
         document.getElementById('skip-training').onclick=finishTraining;
@@ -1367,6 +1368,7 @@
             commandButton.textContent = '僚機の戦術：自動';
             trainingStep = !demoMode&&((gameMode==='stage'&&stageIndex===0)||trainingEnabled.checked) ? 0 : -1; trainingHold=0;
             trainingPanel.hidden=trainingStep<0;
+            if(gameMode==='stage'){scene.fog.density=.0018;buildRouteWorld();}else scene.fog.density=.005;
             if(trainingStep<0)beginMission();else {updateWaveHUD();showLesson();}
 
             // 自機位置リセット
