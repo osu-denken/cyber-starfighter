@@ -1,7 +1,7 @@
 export function createPlayerState(id, hp = 100, Vector3) {
     return {
         id, hp, invulnerable:0, rescuePoint:null, rescueTicks:0,
-        ship:null, boost:100, overheat:false, turbo:0,
+        ship:null, lockedTarget:null, missileCooldown:0, boost:100, overheat:false, turbo:0,
         position:new Vector3(0,4,18),
         velocity:new Vector3(0,0,0),
         yaw:0, pitch:0, speed:0.35, boostMultiplier:2.35, shootCooldown:0
@@ -78,4 +78,29 @@ export function createPlayerLasers(player, THREE) {
         laser.userData={velocity:orient(new THREE.Vector3(0,0,-2)),life:80,owner:player.id};
         return laser;
     });
+}
+
+function playerForward(player, THREE) {
+    return new THREE.Vector3(0,0,-1).applyAxisAngle(new THREE.Vector3(1,0,0),player.pitch).applyAxisAngle(new THREE.Vector3(0,1,0),player.yaw);
+}
+export function updatePlayerLock(player, targets, THREE) {
+    player.lockedTarget=null;
+    if(!player.ship||player.hp<=0)return;
+    const forward=playerForward(player,THREE),delta=new THREE.Vector3();
+    let best=.88;
+    for(const target of targets){
+        delta.copy(target.position).sub(player.ship.position);
+        const distance=delta.lengthSq();
+        if(distance>10000||distance<.001)continue;
+        const alignment=delta.normalize().dot(forward);
+        if(alignment>best){best=alignment;player.lockedTarget=target;}
+    }
+}
+export function createPlayerMissile(player, targets, THREE) {
+    if(!player.ship||player.hp<=0||player.missileCooldown>0||!player.lockedTarget||!targets.includes(player.lockedTarget))return null;
+    player.missileCooldown=180;
+    const m=new THREE.Mesh(new THREE.CylinderGeometry(.14,.24,1.8,8).rotateX(Math.PI/2),new THREE.MeshBasicMaterial({color:0xffd477}));
+    m.position.copy(player.ship.position);
+    m.userData={velocity:playerForward(player,THREE).multiplyScalar(1.3),life:150,target:player.lockedTarget,damage:4,owner:player.id};
+    return m;
 }
