@@ -1,3 +1,4 @@
+const {connectedPads,controllerSources,remotePad,sourcePad,sourceConnected,stages,rankings}=window.cyberGameModules;
 
         /**
          * 3D Gamepad Tester & Cyber Starfighter
@@ -29,11 +30,6 @@
         const WAVE_COUNT = 10;
         let wave = 1, waveDelay = 0;
         let gameMode='stage', routeIndex=0, routeFighting=false, routeWorld=null, routeGate=null;
-        const stages=[
-            {name:'外縁宙域',points:[[0,12,-100],[42,22,-235],[-35,12,-380],[0,20,-540]],areas:['外縁宙域','小惑星帯','敵防衛線','敵旗艦'],color:0x70eaff},
-            {name:'赤色防衛圏',points:[[-48,24,-90],[-65,10,-220],[55,28,-365],[25,12,-540]],areas:['前哨基地','岩石回廊','要塞防衛線','敵旗艦'],color:0xffa36b},
-            {name:'深宇宙要塞',points:[[55,28,-110],[-55,8,-250],[60,24,-410],[-20,25,-550]],areas:['深宇宙入口','残骸地帯','要塞中枢','敵旗艦'],color:0xc0a0ff}
-        ];
         let stageIndex=0;
         let routePoints=stages[0].points.map(p=>new THREE.Vector3(...p));
         let routeNames=stages[0].areas;
@@ -459,11 +455,6 @@
         let combatStats=Array.from({length:3},()=>({kills:0,damage:0,rescues:0}));
         let coopRescuePoint=null,coopRescueTicks=0,p1RescuePoint=null,p1RescueTicks=0;
         function damageCoop(amount){if(!coopShip||coopInvulnerable>0)return;coopHP=Math.max(0,coopHP-amount);coopInvulnerable=45;playSound('damage');triggerVibration(320,.8,1,1);createExplosion(coopShip.position,0x55ddba);if(!coopHP){if(playerHP<=0){endGame('SHIELD DEPLETED!');return;}coopRescuePoint=coopShip.position.clone();coopRescueTicks=0;removeCoop();radio('2Pが撃墜された。救援地点に近づいて復帰させよう。',false);}}
-        function connectedPads(){return Array.from(navigator.getGamepads?.()||[]).filter(Boolean);}
-        function controllerSources(){return [...connectedPads().map(p=>({type:'pad',index:p.index})),...(window.remoteSlots||[]).flatMap((s,i)=>s.channel?.readyState==='open'?[{type:'remote',index:i}]:[])];}
-        function remotePad(index){const s=window.remoteSlots?.[index],r=s?.input;if(s?.channel?.readyState!=='open'||!r||performance.now()-r.time>=300)return null;const buttons=Array.from({length:17},()=>({pressed:false,value:0}));for(const [i,k] of [[4,'down'],[5,'up'],[6,'boost'],[7,'fire'],[10,'missile'],[3,'back'],[9,'pause']])buttons[i]={pressed:!!r[k],value:Number(!!r[k])};return {axes:[r.x,r.z,r.a,r.b],buttons};}
-        function sourcePad(source){return source?.type==='remote'?remotePad(source.index):source?.type==='pad'?navigator.getGamepads?.()[source.index]:null;}
-        function sourceConnected(source){return source?.type==='remote'?window.remoteSlots?.[source.index]?.channel?.readyState==='open':!!sourcePad(source);}
         function setCoop(active){coop=active;if(!active)removeCoop();coopPads=active?controllerSources().slice(0,2):[];document.body.classList.toggle('coop',active);if(active)activeGamepadIndex=coopPads[0]?.type==='pad'?coopPads[0].index:null;if(camera){camera.aspect=(innerWidth/innerHeight)*(active?.5:1);camera.updateProjectionMatrix();}}
         function routeInstruction(position){if(gameMode!=='stage'||!position||!routePoints[routeIndex])return '';const p=routePoints[routeIndex],distance=Math.round(position.distanceTo(p));const ahead=routePoints.slice(routeIndex+1).some(q=>position.distanceTo(q)<35)||position.z<p.z-65;return ahead?'先行しすぎ — '+routeNames[routeIndex]+'へ戻れ（'+distance+' m）':routeFighting?'敵部隊を撃破せよ':routeNames[routeIndex]+'へ向かえ（'+distance+' m）';}
  function drawSharedRadar(ctx,position,yaw,other,accent){ctx.clearRect(0,0,160,160);if(!position)return;ctx.strokeStyle='#82d7e64d';ctx.lineWidth=1;for(const r of [25,50,75]){ctx.beginPath();ctx.arc(80,80,r,0,Math.PI*2);ctx.stroke();}ctx.beginPath();ctx.moveTo(5,80);ctx.lineTo(155,80);ctx.moveTo(80,5);ctx.lineTo(80,155);ctx.stroke();const dot=(o,color,r)=>{if(!o)return;const p=o.position.clone().sub(position).applyAxisAngle(new THREE.Vector3(0,1,0),-yaw);const scale=75/Math.max(65,Math.hypot(p.x,p.z));ctx.fillStyle=color;ctx.beginPath();ctx.arc(80+p.x*scale,80+p.z*scale,r,0,Math.PI*2);ctx.fill();};targets.forEach(t=>dot(t,t.userData.isBoss?'#ffbd67':t.userData.interceptor?'#60e6bc':'#ff647f',t.userData.isBoss?5:3));dot(other,accent==='#55ddba'?'#78e9f5':'#55ddba',3);dot(aiWingman,'#b8a2ff',3);if(coopRescuePoint)dot({position:coopRescuePoint},'#55ddba',5);if(p1RescuePoint)dot({position:p1RescuePoint},'#78e9f5',5);dropItems.forEach(d=>dot(d,d.userData.type==='heal'?'#60e6bc':d.userData.type==='boost'?'#67c9ff':'#facc15',2.5));if(gameMode==='stage'&&routePoints[routeIndex])dot({position:routePoints[routeIndex]},'#fff',4);ctx.fillStyle=accent;ctx.beginPath();ctx.moveTo(80,74);ctx.lineTo(76,85);ctx.lineTo(84,85);ctx.closePath();ctx.fill();}
@@ -1336,7 +1327,6 @@
             document.getElementById('mission-radio').hidden=true;document.getElementById('hazard-warning').hidden=true;document.getElementById('boss-warning').hidden=true;
             document.getElementById('start-overlay').classList.remove('hidden');renderTitleRanking();noteActivity();
         }
-        function rankings(){try{return JSON.parse(localStorage.getItem('cyber-rankings')||'{}')||{};}catch{return {};}}
         function rankingKey(){return (coop?'coop-':'')+(gameMode==='stage'?'stage-'+stageIndex:'challenge');}
         function saveRanking(){const all=rankings(),key=rankingKey();const list=Array.isArray(all[key])?all[key]:[];rankingEntry={score,kills:killsCount,name:'ゲスト',id:Date.now().toString(36)+Math.random().toString(36).slice(2)};list.push(rankingEntry);all[key]=list.sort((a,b)=>b.score-a.score||b.kills-a.kills).slice(0,10);localStorage.setItem('cyber-rankings',JSON.stringify(all));}
         function renderTitleRanking(){const list=document.getElementById('title-ranking-list'),key=document.getElementById('title-ranking-mode').value;list.replaceChildren();const entries=rankings()[key]||[];entries.slice(0,5).forEach((r,i)=>{const li=document.createElement('li');for(const v of [String(i+1).padStart(2,'0'),r.name||'ゲスト',Number(r.score).toLocaleString()+' pt']){const span=document.createElement('span');span.textContent=v;li.append(span);}list.append(li);});if(!entries.length){const li=document.createElement('li');li.textContent='まだ記録がありません';list.append(li);}}
