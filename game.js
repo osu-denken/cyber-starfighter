@@ -1,0 +1,1617 @@
+
+        /**
+         * 3D Gamepad Tester & Cyber Starfighter
+         * Nintendo Switch Joy-Con や各種Bluetoothコントローラーの動作検証用3D戦闘機ゲーム
+         */
+
+        // --- グローバル変数・状態管理 ---
+        let scene, camera, renderer;
+        let playerDrone, droneCore, leftWing, rightWing, thrusterLight;
+        let leftFlame, rightFlame, shieldAuraMesh;
+        let targets = [];
+        let lasers = [];
+        let enemyBullets = [];
+        let dropItems = [];
+        let particles = [];
+        let boostTrails = [];
+        let gridHelper;
+        let aiWingman = null;
+        let aiWingmanState = {
+            velocity: new THREE.Vector3(),
+            shootCooldown: 0,
+            orbitAngle: 0
+        };
+
+        let activeGamepadIndex = null;
+        let score = 0;
+        let killsCount = 0;
+        const GAME_DURATION = 60.0;
+        let timeLeft = GAME_DURATION;
+        let isGameActive = false;
+        let isGameOver = false;
+        let lastFrameTime = performance.now();
+        let gameOverTimestamp = 0;
+
+        // 自機シールド（体力）管理
+        const MAX_PLAYER_HP = 100;
+        let playerHP = MAX_PLAYER_HP;
+        let invulnerableTimer = 0;
+
+        // ブースターエネルギー管理
+        const MAX_BOOST = 100;
+        let boostEnergy = MAX_BOOST;
+        let boostOverheat = false;
+        let unlimitedBoostTimer = 0;
+
+        let audioInitialized = false;
+        let shootSynth, hitSynth, explosionSynth, damageSynth, pickupSynth;
+
+        // 自機の物理・姿勢状態
+        const playerState = {
+            position: new THREE.Vector3(0, 4, 18),
+            velocity: new THREE.Vector3(0, 0, 0),
+            yaw: 0,
+            pitch: 0,
+            speed: 0.35,
+            boostMultiplier: 2.35,
+            shootCooldown: 0
+        };
+
+        // --- Transformers.js ローカルAI副官システム ---
+        let aiClassifier = null;
+        let isAiEnabled = false;
+        let isAiLoading = false;
+        let isAiThinking = false;
+        let currentTacticMode = 'BALANCED'; // 'AGGRESSIVE' | 'EVASIVE' | 'FINAL_RUSH' | 'BALANCED'
+        let lastAiEvalTime = 0;
+
+        async function initLocalAI() {
+            if (isAiLoading) return;
+            if (aiClassifier) {
+                isAiEnabled = !isAiEnabled;
+                updateAiToggleButton();
+                return;
+            }
+            if (!window.TransformersLib) {
+                showToast('Transformers.js ライブラリを読み込み中です...', 'bg-amber-400 text-slate-950');
+                return;
+            }
+
+            isAiLoading = true;
+            const btn = document.getElementById('btn-toggle-ai');
+            const dot = document.getElementById('ai-status-dot');
+            const badge = document.getElementById('ai-tactic-badge');
+            const advice = document.getElementById('ai-advice-text');
+            const progWrap = document.getElementById('ai-progress-wrap');
+            const progBar = document.getElementById('ai-progress-bar');
+
+            btn.textContent = '読込中...';
+            btn.disabled = true;
+            dot.className = 'w-2.5 h-2.5 rounded-full bg-amber-400 animate-ping';
+            badge.textContent = 'LOADING MODEL IN BROWSER...';
+            advice.textContent = '初回のみ軽量推論モデル(MobileBERT)をブラウザキャッシュへ保存します...';
+            progWrap.classList.remove('hidden');
+
+            try {
+                // ブラウザ内でゼロショット分類パイプラインを構築
+                aiClassifier = await window.TransformersLib.pipeline(
+                    'zero-shot-classification',
+                    'Xenova/mobilebert-uncased-mnli',
+                    {
+                        progress_callback: (info) => {
+                            if (info.status === 'progress' && info.progress) {
+                                progBar.style.width = `${Math.round(info.progress)}%`;
+                            }
+                        }
+                    }
+                );
+
+                isAiLoading = false;
+                isAiEnabled = true;
+                btn.disabled = false;
+                progWrap.classList.add('hidden');
+                updateAiToggleButton();
+                showToast('ローカルAI副官がオンラインになりました！', 'bg-purple-400 text-slate-950');
+                evaluateTacticsWithAI(true);
+            } catch (err) {
+                console.error('Transformers.js init error:', err);
+                isAiLoading = false;
+                btn.disabled = false;
+                btn.textContent = '再試行';
+                dot.className = 'w-2.5 h-2.5 rounded-full bg-rose-500';
+                badge.textContent = 'AI LOAD ERROR';
+                advice.textContent = 'モデルの読み込みに失敗しました。通信環境を確認してください。';
+                progWrap.classList.add('hidden');
+            }
+        }
+
+        function updateAiToggleButton() {
+            const btn = document.getElementById('btn-toggle-ai');
+            const dot = document.getElementById('ai-status-dot');
+            const badge = document.getElementById('ai-tactic-badge');
+            if (isAiEnabled) {
+                btn.textContent = 'AI: ON';
+                btn.className = 'bg-emerald-600 hover:bg-emerald-500 active:scale-95 transition border border-emerald-400 rounded-lg px-2.5 py-1 text-[10px] font-bold text-white cursor-pointer';
+                dot.className = 'w-2.5 h-2.5 rounded-full bg-emerald-400 shadow-[0_0_8px_#34d399]';
+                spawnAiWingman();
+            } else {
+                btn.textContent = 'AI: OFF';
+                btn.className = 'bg-slate-700 hover:bg-slate-600 active:scale-95 transition border border-slate-500 rounded-lg px-2.5 py-1 text-[10px] font-bold text-slate-200 cursor-pointer';
+                dot.className = 'w-2.5 h-2.5 rounded-full bg-slate-500';
+                badge.textContent = 'AI PAUSED';
+                currentTacticMode = 'BALANCED';
+                removeAiWingman();
+            }
+        }
+
+        async function evaluateTacticsWithAI(force = false) {
+            if (!isAiEnabled || !aiClassifier || isAiThinking) return;
+            const now = performance.now();
+            if (!force && now - lastAiEvalTime < 4500) return; // 4.5秒ごとに戦況判断
+
+            isAiThinking = true;
+            lastAiEvalTime = now;
+
+            const badge = document.getElementById('ai-tactic-badge');
+            const advice = document.getElementById('ai-advice-text');
+
+            // 現在の戦況を英語プロンプトとして構築（MNLIモデルが最も高精度に判定できる形式）
+            const situationText =
+                `Starfighter shield health is ${playerHP} percent. ` +
+                `Remaining mission time is ${Math.ceil(timeLeft)} seconds. ` +
+                `Boost energy is ${Math.round(boostEnergy)} percent. ` +
+                `Active enemy targets on radar: ${targets.length}.`;
+
+            const candidateLabels = [
+                'critical danger and low health requiring defensive evasion and healing',
+                'final seconds urgent rush requiring maximum speed and overdrive',
+                'safe condition with high health ready for aggressive attack'
+            ];
+
+            try {
+                const startT = performance.now();
+                const output = await aiClassifier(situationText, candidateLabels);
+                const elapsedMs = Math.round(performance.now() - startT);
+
+                if (!isAiEnabled) return;
+                const topLabel = output.labels[0];
+                const confidence = Math.round(output.scores[0] * 100);
+
+                if (topLabel.includes('critical danger')) {
+                    currentTacticMode = 'EVASIVE';
+                    badge.textContent = '護衛・迎撃';
+                    badge.className = 'text-xs font-cyber font-bold text-rose-400 truncate';
+                    advice.textContent = '【戦術: 護衛＆迎撃】僚機が自機周辺を護衛し飛来する敵弾を撃墜！緑の回復アイテムを優先回収せよ。';
+                } else if (topLabel.includes('final seconds')) {
+                    currentTacticMode = 'FINAL_RUSH';
+                    badge.textContent = '全力攻撃';
+                    badge.className = 'text-xs font-cyber font-bold text-amber-400 truncate';
+                    advice.textContent = '【戦術: 僚機フルバースト】残り時間わずか！僚機と連動し全火力でターゲットを殲滅せよ！';
+                } else {
+                    currentTacticMode = 'AGGRESSIVE';
+                    badge.textContent = '援護射撃';
+                    badge.className = 'text-xs font-cyber font-bold text-sky-400 truncate';
+                    advice.textContent = '【戦術: 連携猛攻】僚機が敵陣へ突入し援護射撃を実行中！高得点の紫ターゲットを狙え！';
+                }
+            } catch (e) {
+                console.warn('AI inference skipped:', e);
+            } finally {
+                isAiThinking = false;
+            }
+        }
+
+        // キーボード・マウスフォールバック入力状態
+        const keys = {};
+        let isMouseDragging = false;
+        let prevMouse = { x: 0, y: 0 };
+
+        // --- トースト通知表示 ---
+        let toastTimeout;
+        function showToast(msg, colorClass = 'bg-sky-500 text-slate-950') {
+            const toast = document.getElementById('toast-msg');
+            toast.textContent = msg;
+            toast.className = `fixed top-24 left-1/2 transform -translate-x-1/2 z-20 font-bold px-4 py-2 rounded-full text-xs shadow-lg transition-opacity duration-300 pointer-events-none ${colorClass}`;
+            toast.style.opacity = '1';
+            clearTimeout(toastTimeout);
+            toastTimeout = setTimeout(() => {
+                toast.style.opacity = '0';
+            }, 3000);
+        }
+
+        // --- サウンド初期化 (Tone.js) ---
+        async function initAudio() {
+            if (audioInitialized) return;
+            try {
+                await Tone.start();
+                shootSynth = new Tone.Synth({
+                    oscillator: { type: 'sawtooth' },
+                    envelope: { attack: 0.005, decay: 0.08, sustain: 0, release: 0.05 }
+                }).toDestination();
+                shootSynth.volume.value = -14;
+
+                hitSynth = new Tone.Synth({
+                    oscillator: { type: 'square' },
+                    envelope: { attack: 0.005, decay: 0.1, sustain: 0, release: 0.08 }
+                }).toDestination();
+                hitSynth.volume.value = -10;
+
+                explosionSynth = new Tone.NoiseSynth({
+                    noise: { type: 'white' },
+                    envelope: { attack: 0.01, decay: 0.25, sustain: 0, release: 0.1 }
+                }).toDestination();
+                explosionSynth.volume.value = -8;
+
+                damageSynth = new Tone.Synth({
+                    oscillator: { type: 'triangle' },
+                    envelope: { attack: 0.01, decay: 0.25, sustain: 0, release: 0.1 }
+                }).toDestination();
+                damageSynth.volume.value = -6;
+
+                pickupSynth = new Tone.Synth({
+                    oscillator: { type: 'sine' },
+                    envelope: { attack: 0.005, decay: 0.15, sustain: 0.05, release: 0.15 }
+                }).toDestination();
+                pickupSynth.volume.value = -8;
+
+                audioInitialized = true;
+            } catch (e) {
+                console.warn('Audio init skipped:', e);
+            }
+        }
+
+        function playSound(type) {
+            if (!audioInitialized) return;
+            try {
+                if (type === 'shoot') {
+                    shootSynth.triggerAttackRelease('C6', '32n');
+                } else if (type === 'hit') {
+                    hitSynth.triggerAttackRelease('G4', '16n');
+                } else if (type === 'explosion') {
+                    explosionSynth.triggerAttackRelease('8n');
+                } else if (type === 'damage') {
+                    damageSynth.triggerAttackRelease('C2', '8n');
+                } else if (type === 'pickup') {
+                    pickupSynth.triggerAttackRelease('E5', '16n');
+                    setTimeout(() => {
+                        try { pickupSynth.triggerAttackRelease('B5', '16n'); } catch(e) {}
+                    }, 70);
+                }
+            } catch (e) {}
+        }
+
+        // --- 振動テスト（Gamepad Haptics API） ---
+        function triggerVibration(duration = 250, weak = 0.5, strong = 0.8) {
+            const gamepads = navigator.getGamepads ? navigator.getGamepads() : [];
+            let vibrated = false;
+            for (let i = 0; i < gamepads.length; i++) {
+                const gp = gamepads[i];
+                if (gp && gp.vibrationActuator) {
+                    gp.vibrationActuator.playEffect('dual-rumble', {
+                        startDelay: 0,
+                        duration: duration,
+                        weakMagnitude: weak,
+                        strongMagnitude: strong
+                    }).catch(() => {});
+                    vibrated = true;
+                }
+            }
+            return vibrated;
+        }
+
+        // --- Three.js 3D空間のセットアップ ---
+        function initThree() {
+            const container = document.getElementById('canvas-container');
+            scene = new THREE.Scene();
+            scene.fog = new THREE.FogExp2(0x050814, 0.011);
+
+            camera = new THREE.PerspectiveCamera(65, window.innerWidth / window.innerHeight, 0.1, 1000);
+
+            renderer = new THREE.WebGLRenderer({ antialias: true });
+            renderer.setSize(window.innerWidth, window.innerHeight);
+            renderer.setPixelRatio(Math.min(window.devicePixelRatio, 2));
+            container.appendChild(renderer.domElement);
+
+            // ライティング
+            const ambientLight = new THREE.AmbientLight(0x406080, 1.4);
+            scene.add(ambientLight);
+
+            const dirLight = new THREE.DirectionalLight(0x38bdf8, 1.5);
+            dirLight.position.set(25, 45, 25);
+            scene.add(dirLight);
+
+            const backLight = new THREE.DirectionalLight(0xf43f5e, 0.8);
+            backLight.position.set(-25, 20, -30);
+            scene.add(backLight);
+
+            // サイバー空間のグリッド床
+            gridHelper = new THREE.GridHelper(220, 55, 0x38bdf8, 0x1e293b);
+            gridHelper.position.y = 0;
+            scene.add(gridHelper);
+
+            // 天井グリッド（上下の空間認識用）
+            const topGrid = new THREE.GridHelper(220, 28, 0xf43f5e, 0x0f172a);
+            topGrid.position.y = 40;
+            scene.add(topGrid);
+
+            // 背景のスターフィールド（宇宙空間・サイバー粒子）
+            const starsGeo = new THREE.BufferGeometry();
+            const starCount = 600;
+            const starPositions = new Float32Array(starCount * 3);
+            for (let i = 0; i < starCount * 3; i += 3) {
+                starPositions[i] = (Math.random() - 0.5) * 240;
+                starPositions[i + 1] = Math.random() * 80;
+                starPositions[i + 2] = (Math.random() - 0.5) * 240;
+            }
+            starsGeo.setAttribute('position', new THREE.BufferAttribute(starPositions, 3));
+            const starsMat = new THREE.PointsMaterial({ color: 0x7dd3fc, size: 0.45, transparent: true, opacity: 0.7 });
+            const starField = new THREE.Points(starsGeo, starsMat);
+            scene.add(starField);
+
+            // 周囲のネオンタワー（距離感の把握用）
+            const towerGeo = new THREE.BoxGeometry(2, 35, 2);
+            const towerMat = new THREE.MeshPhongMaterial({ 
+                color: 0x0f172a, 
+                emissive: 0x0284c7, 
+                emissiveIntensity: 0.35
+            });
+            for (let i = 0; i < 24; i++) {
+                const angle = (i / 24) * Math.PI * 2;
+                const radius = 68 + Math.random() * 20;
+                const tower = new THREE.Mesh(towerGeo, towerMat);
+                tower.position.set(Math.cos(angle) * radius, 17.5, Math.sin(angle) * radius);
+                scene.add(tower);
+            }
+
+            // 自機（SF戦闘機・サイバースターファイター）の構築
+            playerDrone = new THREE.Group();
+
+            // 1. 流線型のメイン胴体（フューゼラージ）
+            const fuselageGeo = new THREE.ConeGeometry(0.55, 3.4, 8);
+            fuselageGeo.rotateX(-Math.PI / 2);
+            fuselageGeo.scale(1.15, 0.55, 1.0);
+            const fuselageMat = new THREE.MeshPhongMaterial({ 
+                color: 0xf1f5f9, 
+                specular: 0x38bdf8,
+                shininess: 120 
+            });
+            droneCore = new THREE.Mesh(fuselageGeo, fuselageMat);
+            droneCore.position.set(0, 0, -0.2);
+            playerDrone.add(droneCore);
+
+            // 機首の鋭いノーズコーン
+            const noseGeo = new THREE.ConeGeometry(0.22, 1.2, 6);
+            noseGeo.rotateX(-Math.PI / 2);
+            noseGeo.scale(1.1, 0.5, 1.0);
+            const noseMat = new THREE.MeshPhongMaterial({ color: 0x1e293b, shininess: 90 });
+            const noseMesh = new THREE.Mesh(noseGeo, noseMat);
+            noseMesh.position.set(0, -0.02, -2.1);
+            playerDrone.add(noseMesh);
+
+            // 2. コックピットキャノピー（グラス風ネオン）
+            const canopyGeo = new THREE.SphereGeometry(0.32, 16, 12);
+            canopyGeo.scale(0.85, 0.65, 2.3);
+            const canopyMat = new THREE.MeshPhongMaterial({
+                color: 0x0284c7,
+                emissive: 0x0369a1,
+                emissiveIntensity: 0.6,
+                specular: 0xffffff,
+                shininess: 150,
+                transparent: true,
+                opacity: 0.88
+            });
+            const canopy = new THREE.Mesh(canopyGeo, canopyMat);
+            canopy.position.set(0, 0.22, -0.45);
+            playerDrone.add(canopy);
+
+            // 3. 主翼（デルタ・後退翼＋Joy-Conカラーのネオンライン）
+            const createFighterWing = (isLeft) => {
+                const wingGroup = new THREE.Group();
+                const sign = isLeft ? -1 : 1;
+                const accentColor = isLeft ? 0x00c3e3 : 0xff4554; // Joy-Con ネオンブルー / ネオンレッド
+                const accentEmissive = isLeft ? 0x0088aa : 0xaa1122;
+
+                // 主翼ブレード
+                const mainWingGeo = new THREE.BoxGeometry(1.75, 0.08, 1.1);
+                const mainWingMat = new THREE.MeshPhongMaterial({ color: 0x334155, shininess: 80 });
+                const mainWing = new THREE.Mesh(mainWingGeo, mainWingMat);
+                mainWing.position.set(sign * 1.05, -0.02, 0.35);
+                mainWing.rotation.y = sign * -0.38; // 後退角
+                wingGroup.add(mainWing);
+
+                // 翼端レーザーポッド＆発光ライン
+                const podGeo = new THREE.CylinderGeometry(0.08, 0.1, 1.5, 8);
+                podGeo.rotateX(Math.PI / 2);
+                const podMat = new THREE.MeshPhongMaterial({
+                    color: accentColor,
+                    emissive: accentEmissive,
+                    emissiveIntensity: 0.7
+                });
+                const pod = new THREE.Mesh(podGeo, podMat);
+                pod.position.set(sign * 1.85, -0.02, 0.3);
+                wingGroup.add(pod);
+
+                // 翼のネオンエッジ
+                const edgeGeo = new THREE.BoxGeometry(1.6, 0.09, 0.14);
+                const edgeMesh = new THREE.Mesh(edgeGeo, podMat);
+                edgeMesh.position.set(sign * 1.05, -0.01, -0.15);
+                edgeMesh.rotation.y = sign * -0.38;
+                wingGroup.add(edgeMesh);
+
+                // 垂直尾翼（V字ツインテール）
+                const tailGeo = new THREE.BoxGeometry(0.07, 0.65, 0.7);
+                const tailMat = new THREE.MeshPhongMaterial({ color: 0x1e293b, shininess: 80 });
+                const tail = new THREE.Mesh(tailGeo, tailMat);
+                tail.position.set(sign * 0.45, 0.28, 1.05);
+                tail.rotation.z = sign * -0.32;
+                tail.rotation.x = -0.25;
+                wingGroup.add(tail);
+
+                // 尾翼先端のアクセント
+                const tailTipGeo = new THREE.BoxGeometry(0.08, 0.15, 0.65);
+                const tailTip = new THREE.Mesh(tailTipGeo, podMat);
+                tailTip.position.set(sign * 0.54, 0.55, 1.12);
+                tailTip.rotation.z = sign * -0.32;
+                tailTip.rotation.x = -0.25;
+                wingGroup.add(tailTip);
+
+                return wingGroup;
+            };
+
+            leftWing = createFighterWing(true);
+            rightWing = createFighterWing(false);
+            playerDrone.add(leftWing);
+            playerDrone.add(rightWing);
+
+            // 4. 双発ジェットエンジンノズル＆アフターバーナー炎
+            const createEngine = (offsetX) => {
+                const nozzleGeo = new THREE.CylinderGeometry(0.18, 0.22, 0.4, 12);
+                nozzleGeo.rotateX(Math.PI / 2);
+                const nozzleMat = new THREE.MeshPhongMaterial({ color: 0x0f172a, shininess: 100 });
+                const nozzle = new THREE.Mesh(nozzleGeo, nozzleMat);
+                nozzle.position.set(offsetX, 0, 1.35);
+                playerDrone.add(nozzle);
+
+                const flameGeo = new THREE.ConeGeometry(0.16, 1.1, 10);
+                flameGeo.rotateX(Math.PI / 2);
+                const flameMat = new THREE.MeshBasicMaterial({
+                    color: 0x38bdf8,
+                    transparent: true,
+                    opacity: 0.85
+                });
+                const flame = new THREE.Mesh(flameGeo, flameMat);
+                flame.position.set(offsetX, 0, 1.95);
+                playerDrone.add(flame);
+                return flame;
+            };
+
+            leftFlame = createEngine(-0.26);
+            rightFlame = createEngine(0.26);
+
+            // 5. 無敵・被弾時のエネルギーシールドドーム
+            const shieldGeo = new THREE.SphereGeometry(2.3, 20, 16);
+            const shieldMat = new THREE.MeshBasicMaterial({
+                color: 0x38bdf8,
+                wireframe: true,
+                transparent: true,
+                opacity: 0.0
+            });
+            shieldAuraMesh = new THREE.Mesh(shieldGeo, shieldMat);
+            playerDrone.add(shieldAuraMesh);
+
+            // スラスター発光
+            thrusterLight = new THREE.PointLight(0x38bdf8, 1.8, 10);
+            thrusterLight.position.set(0, 0, 2.2);
+            playerDrone.add(thrusterLight);
+
+            scene.add(playerDrone);
+
+            // 破壊ターゲットを初期配置
+            for (let i = 0; i < 10; i++) {
+                spawnTarget();
+            }
+        }
+
+        // --- AI僚機（ウイングマン戦闘機）の生成・出撃・帰還 ---
+        function spawnAiWingman() {
+            if (aiWingman || !scene) return;
+
+            const wingman = new THREE.Group();
+
+            // 胴体（AI専用のダークパープル＆メタリック仕様）
+            const bodyGeo = new THREE.ConeGeometry(0.45, 2.8, 8);
+            bodyGeo.rotateX(-Math.PI / 2);
+            bodyGeo.scale(1.15, 0.55, 1.0);
+            const bodyMat = new THREE.MeshPhongMaterial({
+                color: 0x3b0764,
+                emissive: 0x6b21a8,
+                emissiveIntensity: 0.4,
+                specular: 0xe879f9,
+                shininess: 120
+            });
+            const bodyMesh = new THREE.Mesh(bodyGeo, bodyMat);
+            wingman.add(bodyMesh);
+
+            // キャノピー（ネオンピンク発光）
+            const canopyGeo = new THREE.SphereGeometry(0.26, 12, 10);
+            canopyGeo.scale(0.85, 0.65, 2.2);
+            const canopyMat = new THREE.MeshPhongMaterial({
+                color: 0xf472b6,
+                emissive: 0xdb2777,
+                emissiveIntensity: 0.8
+            });
+            const canopy = new THREE.Mesh(canopyGeo, canopyMat);
+            canopy.position.set(0, 0.18, -0.35);
+            wingman.add(canopy);
+
+            // 前進翼＆ネオンエッジ
+            [-1, 1].forEach(sign => {
+                const wingGeo = new THREE.BoxGeometry(1.45, 0.07, 0.85);
+                const wingMat = new THREE.MeshPhongMaterial({ color: 0x1e1b4b, shininess: 90 });
+                const wing = new THREE.Mesh(wingGeo, wingMat);
+                wing.position.set(sign * 0.85, 0, 0.25);
+                wing.rotation.y = sign * 0.35; // 前進翼デザイン
+                wingman.add(wing);
+
+                const edgeGeo = new THREE.CylinderGeometry(0.06, 0.08, 1.2, 8);
+                edgeGeo.rotateX(Math.PI / 2);
+                const edgeMat = new THREE.MeshBasicMaterial({ color: 0xe879f9 });
+                const pod = new THREE.Mesh(edgeGeo, edgeMat);
+                pod.position.set(sign * 1.5, 0, 0.15);
+                wingman.add(pod);
+            });
+
+            // エンジン炎
+            const flameGeo = new THREE.ConeGeometry(0.18, 1.0, 8);
+            flameGeo.rotateX(Math.PI / 2);
+            const flameMat = new THREE.MeshBasicMaterial({ color: 0xe879f9, transparent: true, opacity: 0.85 });
+            const flame = new THREE.Mesh(flameGeo, flameMat);
+            flame.position.set(0, 0, 1.65);
+            wingman.add(flame);
+
+            // 味方識別用の頭上ホログラムリング
+            const idRingGeo = new THREE.RingGeometry(0.55, 0.72, 20);
+            idRingGeo.rotateX(Math.PI / 2);
+            const idRingMat = new THREE.MeshBasicMaterial({
+                color: 0xc084fc,
+                side: THREE.DoubleSide,
+                transparent: true,
+                opacity: 0.85
+            });
+            const idRing = new THREE.Mesh(idRingGeo, idRingMat);
+            idRing.position.set(0, 0.9, 0);
+            wingman.add(idRing);
+
+            wingman.position.copy(playerDrone.position).add(new THREE.Vector3(4, 1.5, 2));
+            wingman.userData = { flame, idRing };
+
+            scene.add(wingman);
+            aiWingman = wingman;
+            aiWingmanState.velocity.set(0, 0, 0);
+            aiWingmanState.shootCooldown = 15;
+            createExplosion(wingman.position, 0xc084fc);
+            showToast('AI僚機 (UNIT-02) が戦線に合流しました！', 'bg-purple-400 text-slate-950');
+        }
+
+        function removeAiWingman() {
+            if (!aiWingman) return;
+            createExplosion(aiWingman.position, 0xc084fc);
+            scene.remove(aiWingman);
+            aiWingman = null;
+        }
+
+        function fireAiWingmanLaser(targetPos) {
+            if (!aiWingman) return;
+            const laserGeo = new THREE.CylinderGeometry(0.07, 0.07, 2.8, 8);
+            laserGeo.rotateX(Math.PI / 2);
+            const laserMat = new THREE.MeshBasicMaterial({ color: 0xe879f9 });
+            const laser = new THREE.Mesh(laserGeo, laserMat);
+
+            laser.position.copy(aiWingman.position);
+            const dir = targetPos.clone().sub(aiWingman.position).normalize();
+            laser.quaternion.setFromUnitVectors(new THREE.Vector3(0, 0, -1), dir);
+
+            laser.userData = {
+                velocity: dir.multiplyScalar(1.85),
+                life: 75,
+                isAiWingmanShot: true
+            };
+            scene.add(laser);
+            lasers.push(laser);
+        }
+
+        function updateAiWingman(timeSec) {
+            if (!aiWingman || !isAiEnabled) return;
+
+            aiWingmanState.orbitAngle += 0.035;
+            aiWingman.userData.idRing.rotation.z += 0.05;
+            aiWingman.userData.flame.scale.z = 0.9 + Math.random() * 0.45;
+
+            // 1. 回避・護衛モード（EVASIVE）時は飛来する敵弾を最優先で迎撃！
+            if (currentTacticMode === 'EVASIVE' && enemyBullets.length > 0 && isGameActive) {
+                let nearestBullet = null;
+                let minBdist = 32;
+                for (let b of enemyBullets) {
+                    const d = b.position.distanceTo(playerDrone.position);
+                    if (d < minBdist) {
+                        minBdist = d;
+                        nearestBullet = b;
+                    }
+                }
+                if (nearestBullet && aiWingmanState.shootCooldown <= 0) {
+                    aiWingmanState.shootCooldown = 24;
+                    // 敵弾をレーザーで撃ち落として自機を守る
+                    createExplosion(nearestBullet.position, 0xe879f9);
+                    fireAiWingmanLaser(nearestBullet.position);
+                    const idx = enemyBullets.indexOf(nearestBullet);
+                    if (idx !== -1) {
+                        scene.remove(nearestBullet);
+                        enemyBullets.splice(idx, 1);
+                    }
+                }
+            }
+
+            // 2. ターゲット選定（高耐久ターゲットや近いターゲットを狙う）
+            let bestTarget = null;
+            let bestDist = Infinity;
+            for (let t of targets) {
+                const d = t.position.distanceTo(aiWingman.position);
+                const weight = (currentTacticMode === 'AGGRESSIVE' && t.userData.isHeavy) ? d * 0.65 : d;
+                if (weight < bestDist) {
+                    bestDist = weight;
+                    bestTarget = t;
+                }
+            }
+
+            // 3. 目標移動座標の決定
+            let desiredPos = playerDrone.position.clone().add(
+                new THREE.Vector3(
+                    Math.cos(aiWingmanState.orbitAngle) * 5.5,
+                    1.8 + Math.sin(timeSec * 2) * 0.8,
+                    Math.sin(aiWingmanState.orbitAngle) * 5.5
+                )
+            );
+
+            if (bestTarget && currentTacticMode !== 'EVASIVE') {
+                // 敵の周囲を旋回しながら攻撃するポジションへ移動
+                const flankOffset = new THREE.Vector3(
+                    Math.cos(aiWingmanState.orbitAngle * 1.3) * 11,
+                    2.2,
+                    Math.sin(aiWingmanState.orbitAngle * 1.3) * 11
+                );
+                desiredPos = bestTarget.position.clone().add(flankOffset);
+            }
+
+            // スムーズな飛行制御
+            const steer = desiredPos.sub(aiWingman.position).multiplyScalar(0.045);
+            aiWingmanState.velocity.lerp(steer, 0.14);
+            aiWingman.position.add(aiWingmanState.velocity);
+
+            // 機首の向き制御（ターゲット方向または進行方向）
+            const lookPoint = bestTarget ? bestTarget.position : aiWingman.position.clone().add(aiWingmanState.velocity);
+            aiWingman.lookAt(lookPoint);
+            // Three.jsのlookAtは+Zが正面になるためY軸180度反転して機首(-Z)を向ける
+            aiWingman.rotateY(Math.PI);
+
+            // 4. 自律援護射撃
+            if (isGameActive) {
+                if (aiWingmanState.shootCooldown > 0) {
+                    aiWingmanState.shootCooldown--;
+                } else if (bestTarget) {
+                    fireAiWingmanLaser(bestTarget.position);
+                    // 戦術モードに応じて連射速度が変化
+                    if (currentTacticMode === 'FINAL_RUSH') {
+                        aiWingmanState.shootCooldown = 18;
+                    } else if (currentTacticMode === 'AGGRESSIVE') {
+                        aiWingmanState.shootCooldown = 26;
+                    } else {
+                        aiWingmanState.shootCooldown = 36;
+                    }
+                }
+            }
+        }
+
+        // --- 破壊ターゲット生成（HPゲージ・射撃タイマー付き） ---
+        function spawnTarget() {
+            const isHeavy = Math.random() < 0.3; // 30%の確率で高耐久ヘビーターゲット
+            const maxHp = isHeavy ? 5 : 3;
+            const radius = isHeavy ? 2.1 : 1.5;
+
+            const group = new THREE.Group();
+
+            // コア本体
+            const geo = isHeavy ? new THREE.DodecahedronGeometry(radius, 0) : new THREE.OctahedronGeometry(radius, 0);
+            const baseColor = isHeavy ? 0xa855f7 : 0xf43f5e;
+            const mat = new THREE.MeshPhongMaterial({
+                color: baseColor,
+                emissive: isHeavy ? 0x581c87 : 0x881337,
+                emissiveIntensity: 0.5,
+                shininess: 80
+            });
+            const coreMesh = new THREE.Mesh(geo, mat);
+            group.add(coreMesh);
+
+            // 外周リング
+            const ringGeo = new THREE.TorusGeometry(radius + 0.6, 0.08, 8, 24);
+            const ringMat = new THREE.MeshBasicMaterial({ color: isHeavy ? 0xd8b4fe : 0xfda4af });
+            const ring = new THREE.Mesh(ringGeo, ringMat);
+            group.add(ring);
+
+            // 頭上HPゲージ（背景バー）
+            const barWidth = radius * 1.8;
+            const bgBarGeo = new THREE.PlaneGeometry(barWidth, 0.28);
+            const bgBarMat = new THREE.MeshBasicMaterial({ color: 0x0f172a, side: THREE.DoubleSide });
+            const bgBar = new THREE.Mesh(bgBarGeo, bgBarMat);
+            bgBar.position.y = radius + 1.1;
+            group.add(bgBar);
+
+            // 頭上HPゲージ（前景バー）
+            const fgBarGeo = new THREE.PlaneGeometry(barWidth - 0.08, 0.2);
+            const fgBarMat = new THREE.MeshBasicMaterial({ color: 0x10b981, side: THREE.DoubleSide });
+            const fgBar = new THREE.Mesh(fgBarGeo, fgBarMat);
+            fgBar.position.set(0, radius + 1.1, 0.02);
+            group.add(fgBar);
+
+            // ランダム配置（プレイヤーの初期位置周辺を避ける）
+            let x, y, z;
+            do {
+                x = (Math.random() - 0.5) * 85;
+                y = 3 + Math.random() * 24;
+                z = (Math.random() - 0.5) * 85;
+            } while (Math.hypot(x - playerState.position.x, z - playerState.position.z) < 18);
+
+            group.position.set(x, y, z);
+            group.userData = {
+                hp: maxHp,
+                maxHp: maxHp,
+                points: isHeavy ? 300 : 100,
+                isHeavy: isHeavy,
+                baseColor: baseColor,
+                coreMesh: coreMesh,
+                ring: ring,
+                bgBar: bgBar,
+                fgBar: fgBar,
+                barWidth: barWidth - 0.08,
+                rotSpeed: { x: (Math.random() - 0.5) * 0.04, y: (Math.random() - 0.5) * 0.04 },
+                floatOffset: Math.random() * Math.PI * 2,
+                hitFlash: 0,
+                shootTimer: Math.floor(80 + Math.random() * 140)
+            };
+
+            scene.add(group);
+            targets.push(group);
+        }
+
+        // --- 敵撃破時のドロップアイテム生成 ---
+        function spawnDropItem(pos, isHeavy) {
+            // 必ずドロップ（AI戦術モードがEVASIVEの時は回復アイテム優先確率アップ）
+            const rand = Math.random();
+            let type = 'score'; // 'heal' | 'boost' | 'score'
+            if (currentTacticMode === 'EVASIVE' && rand < 0.75) {
+                type = 'heal';
+            } else if (currentTacticMode === 'FINAL_RUSH' && rand < 0.65) {
+                type = 'boost';
+            } else if (playerHP < 70 && rand < 0.45) {
+                type = 'heal';
+            } else if (rand < 0.35) {
+                type = 'heal';
+            } else if (rand < 0.70) {
+                type = 'boost';
+            } else {
+                type = 'score';
+            }
+
+            const itemGroup = new THREE.Group();
+            let colorHex, emissiveHex, geo;
+
+            if (type === 'heal') {
+                // 緑のエネルギーカプセル（シールド+30%回復）
+                colorHex = 0x10b981;
+                emissiveHex = 0x059669;
+                geo = new THREE.OctahedronGeometry(0.75, 0);
+            } else if (type === 'boost') {
+                // 水色のターボコア（ブースト全快＋5秒間無限ブースト）
+                colorHex = 0x06b6d4;
+                emissiveHex = 0x0284c7;
+                geo = new THREE.ConeGeometry(0.65, 1.3, 6);
+            } else {
+                // 金色のスコアクリスタル（+500 PTS）
+                colorHex = 0xfacc15;
+                emissiveHex = 0xca8a04;
+                geo = new THREE.DodecahedronGeometry(0.7, 0);
+            }
+
+            const mat = new THREE.MeshPhongMaterial({
+                color: colorHex,
+                emissive: emissiveHex,
+                emissiveIntensity: 0.7,
+                shininess: 120
+            });
+            const mesh = new THREE.Mesh(geo, mat);
+            itemGroup.add(mesh);
+
+            // 視認しやすい外周リング
+            const ringGeo = new THREE.RingGeometry(0.95, 1.15, 24);
+            const ringMat = new THREE.MeshBasicMaterial({
+                color: colorHex,
+                side: THREE.DoubleSide,
+                transparent: true,
+                opacity: 0.85
+            });
+            const ring = new THREE.Mesh(ringGeo, ringMat);
+            itemGroup.add(ring);
+
+            itemGroup.position.copy(pos);
+            itemGroup.userData = {
+                type: type,
+                mesh: mesh,
+                ring: ring,
+                life: 600, // 約10秒間フィールドに存在
+                bobOffset: Math.random() * Math.PI * 2
+            };
+
+            scene.add(itemGroup);
+            dropItems.push(itemGroup);
+        }
+
+        // --- ブースター発動時の機体軌跡（スピードリング・トレイル） ---
+        function spawnBoostTrail() {
+            const ringGeo = new THREE.RingGeometry(0.55, 0.75, 16);
+            const ringMat = new THREE.MeshBasicMaterial({
+                color: unlimitedBoostTimer > 0 ? 0xfacc15 : 0x38bdf8,
+                side: THREE.DoubleSide,
+                transparent: true,
+                opacity: 0.65
+            });
+            const trail = new THREE.Mesh(ringGeo, ringMat);
+            trail.position.copy(playerDrone.position);
+            trail.rotation.copy(playerDrone.rotation);
+            trail.userData = { life: 16 };
+            scene.add(trail);
+            boostTrails.push(trail);
+        }
+
+        // --- 敵からの狙撃エネルギー弾発射 ---
+        function fireEnemyBullet(enemyGroup) {
+            const isHeavy = enemyGroup.userData.isHeavy;
+            const bulletGroup = new THREE.Group();
+
+            // 弾コア
+            const coreGeo = new THREE.SphereGeometry(0.45, 12, 12);
+            const coreMat = new THREE.MeshBasicMaterial({ color: isHeavy ? 0xfacc15 : 0xf97316 });
+            const core = new THREE.Mesh(coreGeo, coreMat);
+            bulletGroup.add(core);
+
+            // 視認性を高めるワイヤーフレームオーラ
+            const auraGeo = new THREE.OctahedronGeometry(0.72, 0);
+            const auraMat = new THREE.MeshBasicMaterial({ color: 0xf43f5e, wireframe: true });
+            const aura = new THREE.Mesh(auraGeo, auraMat);
+            bulletGroup.add(aura);
+
+            bulletGroup.position.copy(enemyGroup.position);
+
+            // 自機の少し先を予測して狙撃ベクトル計算
+            const predictedTarget = playerDrone.position.clone().add(playerState.velocity.clone().multiplyScalar(12));
+            const dir = predictedTarget.sub(enemyGroup.position).normalize();
+            const speed = isHeavy ? 0.58 : 0.45;
+
+            bulletGroup.userData = {
+                velocity: dir.multiplyScalar(speed),
+                life: 240,
+                aura: aura
+            };
+
+            scene.add(bulletGroup);
+            enemyBullets.push(bulletGroup);
+        }
+
+        // --- レーザー発射 ---
+        function fireLaser() {
+            if (playerState.shootCooldown > 0) return;
+            playerState.shootCooldown = 10; // フレーム間隔
+
+            playSound('shoot');
+
+            const laserGeo = new THREE.CylinderGeometry(0.08, 0.08, 3.2, 8);
+            laserGeo.rotateX(Math.PI / 2);
+
+            // 左右の翼端レーザーポッド先端から2発同時発射（Joy-Conカラー対応）
+            [
+                { x: -1.85, color: 0x38bdf8 },
+                { x: 1.85, color: 0xf43f5e }
+            ].forEach(wing => {
+                const laserMat = new THREE.MeshBasicMaterial({ color: wing.color });
+                const laser = new THREE.Mesh(laserGeo, laserMat);
+                
+                // 自機の向きに合わせて発射位置を計算
+                const offset = new THREE.Vector3(wing.x, -0.02, -0.6);
+                offset.applyAxisAngle(new THREE.Vector3(1, 0, 0), playerState.pitch);
+                offset.applyAxisAngle(new THREE.Vector3(0, 1, 0), playerState.yaw);
+                
+                laser.position.copy(playerDrone.position).add(offset);
+                laser.rotation.copy(playerDrone.rotation);
+
+                // 進行方向ベクトル
+                const velocity = new THREE.Vector3(0, 0, -2.0);
+                velocity.applyAxisAngle(new THREE.Vector3(1, 0, 0), playerState.pitch);
+                velocity.applyAxisAngle(new THREE.Vector3(0, 1, 0), playerState.yaw);
+
+                laser.userData = { velocity, life: 80 };
+                scene.add(laser);
+                lasers.push(laser);
+            });
+        }
+
+        // --- 爆発パーティクル演出 ---
+        function createExplosion(pos, color = 0xf43f5e) {
+            const count = 20;
+            const geo = new THREE.BoxGeometry(0.32, 0.32, 0.32);
+            const mat = new THREE.MeshBasicMaterial({ color: color });
+
+            for (let i = 0; i < count; i++) {
+                const p = new THREE.Mesh(geo, mat);
+                p.position.copy(pos);
+                p.userData = {
+                    velocity: new THREE.Vector3(
+                        (Math.random() - 0.5) * 0.9,
+                        (Math.random() - 0.5) * 0.9,
+                        (Math.random() - 0.5) * 0.9
+                    ),
+                    life: 32
+                };
+                scene.add(p);
+                particles.push(p);
+            }
+        }
+
+        // --- 自機被弾ダメージ処理 ---
+        function damagePlayer(amount) {
+            if (invulnerableTimer > 0 || !isGameActive) return;
+
+            playerHP = Math.max(0, playerHP - amount);
+            invulnerableTimer = 45; // 約0.75秒間の無敵時間
+            updatePlayerHPUI();
+
+            playSound('damage');
+            triggerVibration(320, 0.8, 1.0);
+            createExplosion(playerDrone.position, 0xf97316);
+
+            // 画面赤フラッシュ
+            const flash = document.getElementById('damage-flash');
+            flash.classList.remove('bg-rose-600/0');
+            flash.classList.add('bg-rose-600/40');
+            setTimeout(() => {
+                flash.classList.remove('bg-rose-600/40');
+                flash.classList.add('bg-rose-600/0');
+            }, 160);
+
+            if (playerHP <= 0) {
+                endGame('SHIELD DEPLETED!');
+            }
+        }
+
+        function updatePlayerHPUI() {
+            document.getElementById('hp-bar').style.width = playerHP+'%';
+            const hpDisplay = document.getElementById('player-hp-display');
+            hpDisplay.textContent = `${playerHP}%`;
+            if (playerHP <= 25) {
+                hpDisplay.className = 'font-cyber text-2xl sm:text-3xl font-black text-rose-500 animate-pulse';
+            } else if (playerHP <= 50) {
+                hpDisplay.className = 'font-cyber text-2xl sm:text-3xl font-black text-amber-400';
+            } else {
+                hpDisplay.className = 'font-cyber text-2xl sm:text-3xl font-black text-emerald-400';
+            }
+        }
+
+        function updateBoostUI() {
+            const boostBar = document.getElementById('boost-bar');
+            const boostText = document.getElementById('boost-text');
+            const pct = Math.round(boostEnergy);
+            boostBar.style.width = `${pct}%`;
+
+            if (unlimitedBoostTimer > 0) {
+                boostText.textContent = 'MAX!!';
+                boostText.className = 'font-cyber text-xs font-bold text-amber-300 animate-pulse';
+                boostBar.className = 'h-full bg-gradient-to-r from-amber-400 to-yellow-300 transition-all duration-75';
+            } else if (boostOverheat) {
+                boostText.textContent = 'CHARGE';
+                boostText.className = 'font-cyber text-xs font-bold text-rose-400 animate-pulse';
+                boostBar.className = 'h-full bg-rose-500 transition-all duration-75';
+            } else {
+                boostText.textContent = `${pct}%`;
+                boostText.className = 'font-cyber text-xs font-bold text-cyan-300';
+                boostBar.className = 'h-full bg-gradient-to-r from-cyan-400 to-sky-500 transition-all duration-75';
+            }
+        }
+
+        // --- ゲーム開始・リセット・終了処理 ---
+        function startNewGame() {
+            initAudio();
+            paused = false; document.body.classList.add('playing');
+            document.getElementById('pause-overlay').classList.add('hidden');
+            playerState.shootCooldown = 0;
+            particles.forEach(p => scene.remove(p)); particles = [];
+            playerState.position.set(0,4,18);
+            score = 0;
+            killsCount = 0;
+            timeLeft = GAME_DURATION;
+            playerHP = MAX_PLAYER_HP;
+            invulnerableTimer = 0;
+            boostEnergy = MAX_BOOST;
+            boostOverheat = false;
+            unlimitedBoostTimer = 0;
+            isGameActive = true;
+            isGameOver = false;
+
+            document.getElementById('score-display').textContent = '0';
+            const timerDisplay = document.getElementById('timer-display');
+            timerDisplay.textContent = timeLeft.toFixed(1);
+            timerDisplay.classList.remove('text-rose-500', 'animate-pulse');
+            timerDisplay.classList.add('text-white');
+            updatePlayerHPUI();
+            updateBoostUI();
+
+            document.getElementById('start-overlay').classList.add('hidden');
+            document.getElementById('gameover-overlay').classList.add('hidden');
+
+            // 既存オブジェクトのクリア
+            lasers.forEach(l => scene.remove(l));
+            lasers = [];
+            enemyBullets.forEach(b => scene.remove(b));
+            enemyBullets = [];
+            dropItems.forEach(d => scene.remove(d));
+            dropItems = [];
+            boostTrails.forEach(tr => scene.remove(tr));
+            boostTrails = [];
+            targets.forEach(t => scene.remove(t));
+            targets = [];
+            for (let i = 0; i < 10; i++) {
+                spawnTarget();
+            }
+
+            // 自機位置リセット
+            playerState.position.set(0, 4, 18);
+            playerState.velocity.set(0, 0, 0);
+            playerState.yaw = 0;
+            playerState.pitch = 0;
+            playerDrone.visible = true;
+            lastFrameTime = performance.now();
+        }
+
+        function endGame(reasonTitle = 'TIME UP!') {
+            isGameActive = false;
+            isGameOver = true;
+            document.body.classList.remove('playing');
+            const best = Math.max(score, Number(localStorage.getItem('cyber-best') || 0));
+            localStorage.setItem('cyber-best', best);
+            document.getElementById('best').textContent = best;
+            gameOverTimestamp = performance.now();
+
+            document.getElementById('gameover-title').textContent = reasonTitle;
+            document.getElementById('gameover-desc').textContent =
+                reasonTitle === 'TIME UP!'
+                    ? 'ミッション完了。次の出撃で記録を更新しよう。'
+                    : 'シールドが破壊されました！回避とブーストを活用して再挑戦しよう。';
+
+            document.getElementById('final-score').textContent = score;
+            document.getElementById('final-kills').textContent = killsCount;
+            document.getElementById('gameover-overlay').classList.remove('hidden');
+
+            triggerVibration(500, 0.7, 1.0);
+        }
+
+        // --- Gamepad API 入力ポーリング & HUD更新 ---
+        function updateGamepad() {
+            const gamepads = navigator.getGamepads ? navigator.getGamepads() : [];
+            let gp = null;
+
+            // アクティブなゲームパッドを探す
+            if (activeGamepadIndex !== null && gamepads[activeGamepadIndex]) {
+                gp = gamepads[activeGamepadIndex];
+            } else {
+                for (let i = 0; i < gamepads.length; i++) {
+                    if (gamepads[i]) {
+                        gp = gamepads[i];
+                        activeGamepadIndex = i;
+                        break;
+                    }
+                }
+            }
+
+            let moveX = 0, moveZ = 0, moveY = 0;
+            let lookX = 0, lookY = 0;
+            let isFiring = false;
+            let isBoosting = false;
+
+            if (gp) {
+                // デッドゾーン処理（ドリフト対策）
+                const applyDeadzone = (val, dz = 0.14) => Math.abs(val) < dz ? 0 : val;
+
+                const ax0 = gp.axes[0] !== undefined ? applyDeadzone(gp.axes[0]) : 0;
+                const ax1 = gp.axes[1] !== undefined ? applyDeadzone(gp.axes[1]) : 0;
+                const ax2 = gp.axes[2] !== undefined ? applyDeadzone(gp.axes[2]) : 0;
+                const ax3 = gp.axes[3] !== undefined ? applyDeadzone(gp.axes[3]) : 0;
+
+                const pressed = gp.buttons.some(b => b.pressed);
+                if (pressed && !padPressed && !isGameActive && !paused && !isAiLoading && (performance.now()-gameOverTimestamp>1000)) startNewGame();
+                padPressed = pressed;
+                // 移動・カメラ操作マッピング
+                moveX = ax0;
+                moveZ = ax1;
+                lookX = ax2;
+                lookY = ax3;
+
+                // 十字キー（B12:上, B13:下, B14:左, B15:右）も移動補助に対応
+                if (gp.buttons[12]?.pressed) moveZ -= 1;
+                if (gp.buttons[13]?.pressed) moveZ += 1;
+                if (gp.buttons[14]?.pressed) moveX -= 1;
+                if (gp.buttons[15]?.pressed) moveX += 1;
+
+                // 上昇・下降 (L1/L: B4, R1/R: B5)
+                if (gp.buttons[4]?.pressed) moveY -= 1;
+                if (gp.buttons[5]?.pressed) moveY += 1;
+
+                // ブースト (L2/ZL: B6, X/Yボタン: B2/B3)
+                if (gp.buttons[6]?.pressed || (gp.buttons[6]?.value > 0.3) || gp.buttons[2]?.pressed || gp.buttons[3]?.pressed) {
+                    isBoosting = true;
+                }
+
+                // 射撃 (A/B: B0/B1, R2/ZR: B7)
+                if (gp.buttons[0]?.pressed || gp.buttons[1]?.pressed || gp.buttons[7]?.pressed || (gp.buttons[7]?.value > 0.3)) {
+                    isFiring = true;
+                }
+            }
+
+            if (!gp) padPressed = false;
+            if (!isGameActive) return;
+            moveX += touch.move.x; moveZ += touch.move.y;
+            lookX += touch.look.x; lookY += touch.look.y;
+            // キーボード入力の合成（コントローラー未接続時や併用テスト用）
+            if (keys['KeyW']) moveZ -= 1;
+            if (keys['KeyS']) moveZ += 1;
+            if (keys['KeyA']) moveX -= 1;
+            if (keys['KeyD']) moveX += 1;
+            if (keys['KeyE']) moveY += 1;
+            if (keys['KeyQ']) moveY -= 1;
+            if (keys['ArrowLeft']) lookX -= 0.8;
+            if (keys['ArrowRight']) lookX += 0.8;
+            if (keys['ArrowUp']) lookY -= 0.8;
+            if (keys['ArrowDown']) lookY += 0.8;
+            if (keys['ShiftLeft'] || keys['ShiftRight'] || keys['KeyB']) isBoosting = true;
+            if (keys['Space']) isFiring = true;
+
+            // ブースターエネルギー消費＆自動チャージ計算
+            if (unlimitedBoostTimer > 0) {
+                unlimitedBoostTimer--;
+                boostEnergy = MAX_BOOST;
+                boostOverheat = false;
+            }
+
+            const hasMoveInput = (Math.abs(moveX) > 0.05 || Math.abs(moveZ) > 0.05 || Math.abs(moveY) > 0.05);
+            let activeBoost = false;
+
+            if (isBoosting && !boostOverheat && boostEnergy > 0) {
+                activeBoost = true;
+                // 入力がない状態でブーストを押した場合は前方へ自動ダッシュ！
+                if (!hasMoveInput) {
+                    moveZ = -1;
+                }
+                if (unlimitedBoostTimer <= 0) {
+                    boostEnergy = Math.max(0, boostEnergy - 0.85);
+                    if (boostEnergy <= 0) {
+                        boostOverheat = true;
+                        showToast('BOOSTER OVERHEAT! チャージ中...', 'bg-rose-500 text-white');
+                    }
+                }
+            } else {
+                // 非ブースト時は急速リチャージ
+                boostEnergy = Math.min(MAX_BOOST, boostEnergy + 0.55);
+                if (boostOverheat && boostEnergy >= 35) {
+                    boostOverheat = false;
+                }
+            }
+            updateBoostUI();
+
+            // 入力値のクランプ
+            moveX = Math.max(-1, Math.min(1, moveX));
+            moveZ = Math.max(-1, Math.min(1, moveZ));
+            moveY = Math.max(-1, Math.min(1, moveY));
+
+            // 姿勢（Yaw / Pitch）の更新
+            playerState.yaw -= lookX * 0.045;
+            playerState.pitch -= lookY * 0.035;
+            playerState.pitch = Math.max(-Math.PI / 3, Math.min(Math.PI / 3, playerState.pitch));
+
+            // 移動ベクトルの計算（機体の向き基準）
+            const currentSpeed = playerState.speed * (activeBoost ? playerState.boostMultiplier : 1.0);
+            const forward = new THREE.Vector3(0, 0, 1).applyAxisAngle(new THREE.Vector3(0, 1, 0), playerState.yaw);
+            const right = new THREE.Vector3(1, 0, 0).applyAxisAngle(new THREE.Vector3(0, 1, 0), playerState.yaw);
+
+            const targetVel = new THREE.Vector3();
+            targetVel.addScaledVector(forward, moveZ * currentSpeed);
+            targetVel.addScaledVector(right, moveX * currentSpeed);
+            targetVel.y = moveY * currentSpeed * 0.85;
+
+            playerState.velocity.lerp(targetVel, activeBoost ? 0.24 : 0.16);
+            playerState.position.add(playerState.velocity);
+
+            // フィールド境界制限
+            playerState.position.x = Math.max(-62, Math.min(62, playerState.position.x));
+            playerState.position.z = Math.max(-62, Math.min(62, playerState.position.z));
+            playerState.position.y = Math.max(1.8, Math.min(36, playerState.position.y));
+
+            // 3Dモデルの反映
+            playerDrone.position.copy(playerState.position);
+            playerDrone.rotation.order = 'YXZ';
+            playerDrone.rotation.y = playerState.yaw;
+            playerDrone.rotation.x = playerState.pitch;
+            // 左右移動・旋回時のバンク角（戦闘機らしいロール傾き）演出
+            const targetRoll = (-moveX * 0.48) + (lookX * 0.25);
+            playerDrone.rotation.z = THREE.MathUtils.lerp(playerDrone.rotation.z, targetRoll, 0.18);
+
+            // ブースト時のアフターバーナー炎＆スラスターエフェクト
+            const flameScaleZ = activeBoost ? (2.1 + Math.random() * 0.7) : (0.8 + Math.random() * 0.25);
+            const flameColor = activeBoost ? (unlimitedBoostTimer > 0 ? 0xfacc15 : 0xf43f5e) : 0x38bdf8;
+            if (leftFlame && rightFlame) {
+                leftFlame.scale.set(activeBoost ? 1.45 : 1.0, activeBoost ? 1.45 : 1.0, flameScaleZ);
+                rightFlame.scale.set(activeBoost ? 1.45 : 1.0, activeBoost ? 1.45 : 1.0, flameScaleZ);
+                leftFlame.material.color.setHex(flameColor);
+                rightFlame.material.color.setHex(flameColor);
+            }
+            thrusterLight.intensity = activeBoost ? 4.5 : 1.5;
+            thrusterLight.color.setHex(flameColor);
+
+            if (activeBoost && Math.random() < 0.5) {
+                spawnBoostTrail();
+            }
+
+            // 射撃処理（ゲームプレイ中のみ発射可能）
+            if (playerState.shootCooldown > 0) playerState.shootCooldown--;
+            if (isFiring && isGameActive) {
+                fireLaser();
+            }
+
+            // カメラ追従（戦闘機の少し後ろ上から見下ろすTPS視点、ブースト時はFOVも広がってスピード感UP）
+            const targetFov = activeBoost ? 78 : 65;
+            if (Math.abs(camera.fov - targetFov) > 0.1) {
+                camera.fov = THREE.MathUtils.lerp(camera.fov, targetFov, 0.15);
+                camera.updateProjectionMatrix();
+            }
+
+            const camDistZ = activeBoost ? 7.8 : 6.4;
+            const camOffset = new THREE.Vector3(0, 2.0, camDistZ);
+            camOffset.applyAxisAngle(new THREE.Vector3(1, 0, 0), playerState.pitch * 0.6);
+            camOffset.applyAxisAngle(new THREE.Vector3(0, 1, 0), playerState.yaw);
+            
+            const desiredCamPos = playerDrone.position.clone().add(camOffset);
+            camera.position.lerp(desiredCamPos, 0.2);
+
+            const lookTarget = new THREE.Vector3(0, 0, -16);
+            lookTarget.applyAxisAngle(new THREE.Vector3(1, 0, 0), playerState.pitch);
+            lookTarget.applyAxisAngle(new THREE.Vector3(0, 1, 0), playerState.yaw);
+            lookTarget.add(playerDrone.position);
+            camera.lookAt(lookTarget);
+        }
+
+        // --- メインアニメーションループ ---
+        function animate(now) {
+            requestAnimationFrame(animate);
+            if (now-lastFrameTime < 1000/60-0.5) return;
+            const deltaSec = 1/60;
+            lastFrameTime = Math.max(lastFrameTime + 1000/60, now-1000/60);
+
+            // 制限時間カウントダウン
+            if (isGameActive) {
+                timeLeft -= deltaSec;
+                const timerDisplay = document.getElementById('timer-display');
+                if (timeLeft <= 0) {
+                    timeLeft = 0;
+                    timerDisplay.textContent = '0.0';
+                    endGame('TIME UP!');
+                } else {
+                    timerDisplay.textContent = timeLeft.toFixed(1);
+                    if (timeLeft <= 10.0) {
+                        timerDisplay.classList.remove('text-white');
+                        timerDisplay.classList.add('text-rose-500', 'animate-pulse');
+                    }
+                }
+            }
+
+            // 被弾後の無敵時間点滅＆エネルギーシールド展開処理
+            if (invulnerableTimer > 0) {
+                invulnerableTimer--;
+                playerDrone.visible = (Math.floor(invulnerableTimer / 3) % 2 === 0);
+                if (shieldAuraMesh) {
+                    shieldAuraMesh.material.opacity = 0.28;
+                    shieldAuraMesh.rotation.y += 0.1;
+                }
+            } else {
+                playerDrone.visible = true;
+                if (shieldAuraMesh) {
+                    shieldAuraMesh.material.opacity = 0.0;
+                }
+            }
+
+            // ゲームパッド＆移動更新
+            updateGamepad();
+            if (!isGameActive) { renderer.render(scene,camera); return; }
+
+            // レーザー弾の移動と当たり判定
+            for (let i = lasers.length - 1; i >= 0; i--) {
+                const l = lasers[i];
+                l.position.add(l.userData.velocity);
+                l.userData.life--;
+
+                let hit = false;
+                for (let j = targets.length - 1; j >= 0; j--) {
+                    const t = targets[j];
+                    const hitRadius = t.userData.isHeavy ? 2.6 : 2.0;
+                    if (l.position.distanceTo(t.position) < hitRadius) {
+                        hit = true;
+                        t.userData.hp -= 1;
+                        t.userData.hitFlash = 6;
+
+                        // HPバーの更新
+                        const hpRatio = Math.max(0, t.userData.hp / t.userData.maxHp);
+                        t.userData.fgBar.scale.x = Math.max(0.001, hpRatio);
+                        t.userData.fgBar.position.x = -((1 - hpRatio) * t.userData.barWidth) / 2;
+
+                        if (hpRatio <= 0.35) {
+                            t.userData.fgBar.material.color.setHex(0xf43f5e);
+                        } else if (hpRatio <= 0.65) {
+                            t.userData.fgBar.material.color.setHex(0xfacc15);
+                        }
+
+                        if (t.userData.hp <= 0) {
+                            // ターゲット撃破！
+                            createExplosion(t.position, t.userData.baseColor);
+                            playSound('explosion');
+                            triggerVibration(220, 0.5, 0.9);
+
+                            if (isGameActive) {
+                                score += t.userData.points;
+                                killsCount += 1;
+                                document.getElementById('score-display').textContent = score;
+                                // 撃破地点にパワーアップアイテムをドロップ！
+                                spawnDropItem(t.position, t.userData.isHeavy);
+                            }
+
+                            scene.remove(t);
+                            targets.splice(j, 1);
+                            spawnTarget();
+                        } else {
+                            // ヒットダメージ（未撃破）
+                            playSound('hit');
+                            triggerVibration(70, 0.25, 0.4);
+                        }
+                        break;
+                    }
+                }
+
+                if (hit || l.userData.life <= 0) {
+                    scene.remove(l);
+                    lasers.splice(i, 1);
+                }
+            }
+
+            // ターゲットの回転・浮遊・HPビルボード・敵弾発射処理
+            const timeSec = now * 0.002;
+            targets.forEach(t => {
+                t.userData.coreMesh.rotation.x += t.userData.rotSpeed.x;
+                t.userData.coreMesh.rotation.y += t.userData.rotSpeed.y;
+                t.userData.ring.rotation.z -= 0.03;
+                t.position.y += Math.sin(timeSec + t.userData.floatOffset) * 0.025;
+
+                // 被弾時の白フラッシュ演出
+                if (t.userData.hitFlash > 0) {
+                    t.userData.hitFlash--;
+                    t.userData.coreMesh.material.emissive.setHex(0xffffff);
+                    t.userData.coreMesh.material.emissiveIntensity = 1.0;
+                } else {
+                    t.userData.coreMesh.material.emissive.setHex(t.userData.isHeavy ? 0x581c87 : 0x881337);
+                    t.userData.coreMesh.material.emissiveIntensity = 0.5;
+                }
+
+                // 頭上HPゲージを常にカメラ正面に向ける（ビルボード処理）
+                t.userData.bgBar.lookAt(camera.position);
+                t.userData.fgBar.lookAt(camera.position);
+
+                // 敵からの狙撃弾発射カウント（AI戦術モードがEVASIVE時は敵の連射間隔を少し緩和）
+                if (isGameActive) {
+                    t.userData.shootTimer--;
+                    if (t.userData.shootTimer <= 0) {
+                        fireEnemyBullet(t);
+                        const baseInterval = t.userData.isHeavy ? 140 : 190;
+                        t.userData.shootTimer = currentTacticMode === 'EVASIVE' ? baseInterval + 45 : baseInterval;
+                    }
+                }
+            });
+
+            // ローカルAI副官による定期的な戦況推論
+            if (isGameActive && isAiEnabled) {
+                evaluateTacticsWithAI(false);
+            }
+
+            // AI僚機（ウイングマン）の自律飛行＆援護射撃更新
+            updateAiWingman(timeSec);
+
+            // 敵エネルギー弾の移動と自機との当たり判定
+            for (let i = enemyBullets.length - 1; i >= 0; i--) {
+                const b = enemyBullets[i];
+                b.position.add(b.userData.velocity);
+                b.userData.aura.rotation.x += 0.08;
+                b.userData.aura.rotation.y += 0.08;
+                b.userData.life--;
+
+                let removeBullet = false;
+                if (isGameActive && b.position.distanceTo(playerDrone.position) < 1.65) {
+                    damagePlayer(20);
+                    removeBullet = true;
+                } else if (b.position.y <= 0.3 || b.userData.life <= 0) {
+                    removeBullet = true;
+                }
+
+                if (removeBullet) {
+                    scene.remove(b);
+                    enemyBullets.splice(i, 1);
+                }
+            }
+
+            // ドロップアイテムの回転・マグネット吸着・取得判定
+            for (let i = dropItems.length - 1; i >= 0; i--) {
+                const item = dropItems[i];
+                item.userData.mesh.rotation.y += 0.05;
+                item.userData.mesh.rotation.x += 0.02;
+                item.userData.ring.lookAt(camera.position);
+                item.position.y += Math.sin(timeSec * 1.5 + item.userData.bobOffset) * 0.02;
+                item.userData.life--;
+
+                // 自機が近く（距離12以内）に来るとアイテムが自動で吸い寄せられる
+                const dist = item.position.distanceTo(playerDrone.position);
+                if (dist < 12.0) {
+                    const pullDir = playerDrone.position.clone().sub(item.position).normalize();
+                    item.position.addScaledVector(pullDir, 0.42);
+                }
+
+                // 取得判定
+                if (isGameActive && dist < 2.3) {
+                    playSound('pickup');
+                    triggerVibration(120, 0.4, 0.6);
+
+                    if (item.userData.type === 'heal') {
+                        playerHP = Math.min(MAX_PLAYER_HP, playerHP + 30);
+                        updatePlayerHPUI();
+                        createExplosion(item.position, 0x10b981);
+                        showToast('SHIELD REPAIRED! (+30%)', 'bg-emerald-400 text-slate-950');
+                    } else if (item.userData.type === 'boost') {
+                        boostEnergy = MAX_BOOST;
+                        boostOverheat = false;
+                        unlimitedBoostTimer = 300; // 約5秒間ブースト無制限
+                        updateBoostUI();
+                        createExplosion(item.position, 0x06b6d4);
+                        showToast('TURBO OVERDRIVE! (5秒間ブースト無制限)', 'bg-cyan-400 text-slate-950');
+                    } else {
+                        score += 500;
+                        document.getElementById('score-display').textContent = score;
+                        createExplosion(item.position, 0xfacc15);
+                        showToast('BONUS CRYSTAL! (+500 PTS)', 'bg-amber-400 text-slate-950');
+                    }
+
+                    scene.remove(item);
+                    dropItems.splice(i, 1);
+                    continue;
+                }
+
+                if (item.userData.life <= 0) {
+                    scene.remove(item);
+                    dropItems.splice(i, 1);
+                }
+            }
+
+            // ブースター軌跡リングの更新
+            for (let i = boostTrails.length - 1; i >= 0; i--) {
+                const tr = boostTrails[i];
+                tr.scale.multiplyScalar(1.06);
+                tr.material.opacity *= 0.86;
+                tr.userData.life--;
+                if (tr.userData.life <= 0) {
+                    scene.remove(tr);
+                    boostTrails.splice(i, 1);
+                }
+            }
+
+            // 爆発パーティクル更新
+            for (let i = particles.length - 1; i >= 0; i--) {
+                const p = particles[i];
+                p.position.add(p.userData.velocity);
+                p.scale.multiplyScalar(0.93);
+                p.userData.life--;
+                if (p.userData.life <= 0) {
+                    scene.remove(p);
+                    particles.splice(i, 1);
+                }
+            }
+
+            renderer.render(scene, camera);
+        }
+
+        // --- イベントリスナー設定 ---
+        window.addEventListener('gamepadconnected', (e) => {
+            activeGamepadIndex = e.gamepad.index;
+            showToast(`コントローラー接続: ${e.gamepad.id}`, 'bg-emerald-400 text-slate-950');
+        });
+
+        window.addEventListener('gamepaddisconnected', (e) => {
+            if (activeGamepadIndex === e.gamepad.index) {
+                activeGamepadIndex = null;
+                showToast('コントローラーが切断されました', 'bg-rose-500 text-white');
+            }
+        });
+
+        window.addEventListener('keydown', (e) => {
+            if (e.code === 'Escape' && !e.repeat) togglePause();
+            if (isGameActive && ['Space','ArrowUp','ArrowDown','ArrowLeft','ArrowRight'].includes(e.code)) e.preventDefault();
+            keys[e.code] = true;
+        });
+
+        window.addEventListener('keyup', (e) => {
+            keys[e.code] = false;
+        });
+
+        // マウスドラッグでのカメラ旋回サポート
+        window.addEventListener('mousedown', (e) => {
+            if (!isGameActive || e.target.closest('button, .touch')) return;
+            isMouseDragging = true;
+            prevMouse = { x: e.clientX, y: e.clientY };
+        });
+
+        window.addEventListener('mousemove', (e) => {
+            if (!isMouseDragging) return;
+            const dx = e.clientX - prevMouse.x;
+            const dy = e.clientY - prevMouse.y;
+            playerState.yaw -= dx * 0.005;
+            playerState.pitch -= dy * 0.005;
+            playerState.pitch = Math.max(-Math.PI / 3, Math.min(Math.PI / 3, playerState.pitch));
+            prevMouse = { x: e.clientX, y: e.clientY };
+        });
+
+        window.addEventListener('mouseup', () => {
+            isMouseDragging = false;
+        });
+
+        // 画面リサイズ対応
+        window.addEventListener('resize', () => {
+            if (!camera || !renderer) return;
+            camera.aspect = window.innerWidth / window.innerHeight;
+            camera.updateProjectionMatrix();
+            renderer.setSize(window.innerWidth, window.innerHeight);
+        });
+
+        // UIボタンアクション
+        document.getElementById('btn-toggle-ai').addEventListener('click', () => {
+            if (window.TransformersLib) initLocalAI();
+        });
+        document.getElementById('btn-start-game').addEventListener('click', startNewGame);
+        document.getElementById('btn-play-again').addEventListener('click', startNewGame);
+        document.getElementById('btn-reset-pos').addEventListener('click', togglePause);
+
+        // --- 起動 ---
+        function boot() {
+            initThree();
+            playerDrone.position.copy(playerState.position);
+            camera.position.set(0,6,25); camera.lookAt(0,4,2);
+            lastFrameTime = performance.now();
+            requestAnimationFrame(animate);
+        }
+let paused=false, padPressed=false;
+const touch={move:{x:0,y:0},look:{x:0,y:0}};
+function togglePause(){if(!isGameActive&&!paused)return; paused=!paused;isGameActive=!paused;document.body.classList.toggle('playing',!paused);document.getElementById('pause-overlay').classList.toggle('hidden',!paused);lastFrameTime=performance.now();clearInput();}
+function clearInput(){Object.keys(keys).forEach(k=>keys[k]=false); for(const v of Object.values(touch)){v.x=0;v.y=0;} document.querySelectorAll('.stick i').forEach(i=>i.style.transform='');isMouseDragging=false;}
+window.addEventListener('blur',()=>{clearInput();if(isGameActive)togglePause();});
+document.addEventListener('visibilitychange',()=>{if(document.hidden&&isGameActive)togglePause();});
+for(const el of document.querySelectorAll('.stick')){let id=null;const v=touch[el.dataset.stick];const update=e=>{const r=el.getBoundingClientRect();let x=(e.clientX-r.left-r.width/2)/(r.width*.35),y=(e.clientY-r.top-r.height/2)/(r.height*.35);const d=Math.max(1,Math.hypot(x,y));v.x=x/d;v.y=y/d;el.firstElementChild.style.transform=`translate(${v.x*30}px,${v.y*30}px)`;};el.onpointerdown=e=>{if(id!==null)return;id=e.pointerId;el.setPointerCapture(id);update(e);};el.onpointermove=e=>{if(e.pointerId===id)update(e);};el.onlostpointercapture=el.onpointerup=el.onpointercancel=e=>{if(e.pointerId!==id)return;id=null;v.x=v.y=0;el.firstElementChild.style.transform='';};}
+for(const el of document.querySelectorAll('[data-key]')){el.onpointerdown=e=>{el.setPointerCapture(e.pointerId);keys[el.dataset.key]=true;};el.onpointerup=el.onpointercancel=el.onlostpointercapture=()=>keys[el.dataset.key]=false;}
+document.getElementById('resume').onclick=togglePause;
+document.getElementById('home').onclick=()=>{paused=false;isGameActive=false;document.getElementById('pause-overlay').classList.add('hidden');document.getElementById('start-overlay').classList.remove('hidden');};
+
+boot();
+    
