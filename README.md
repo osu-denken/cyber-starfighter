@@ -82,3 +82,5 @@ AI僚機はHP100、敵弾15ダメージ、撃墜後は次エリア・ウェー�
 スマホコントローラーはWebRTCで最大2台接続可能。設定でスマホ1/2を選び、個別に接続コード・応答コードを交換する。物理パッド優先、次にスマホの番号順で1P/2Pに割り当てる。2P追加後に共通メニューから出撃する。入力は300msで失効する。
 
 スマホ接続は両端のQRスキャンでSDPを交換可能。カメラ権限とHTTPSが必要。QRライブラリは初回オンライン取得後にキャッシュする。カメラなしの場合は手動接続を使用。
+
+Liquid Glass: vendored MIT library https://github.com/kwlck/liquid-glass-web. Applied to visible menus only; combat HUD retains CSS fallback. License in vendor/liquid-glass/LICENSE.
