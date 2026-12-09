@@ -704,7 +704,7 @@
             aiWingman.rotateY(Math.PI);
 
             // 4. 自律援護射撃
-            if (isGameActive) {
+            if (isGameActive && trainingStep<0) {
                 if (aiWingmanState.shootCooldown > 0) {
                     aiWingmanState.shootCooldown--;
                 } else if (bestTarget) {
@@ -809,7 +809,7 @@
         }
 
         // --- 敵撃破時のドロップアイテム生成 ---
-        function spawnDropItem(pos, isHeavy) {
+        function spawnDropItem(pos, isHeavy, forcedType = null) {
             // 必ずドロップ（AI戦術モードがEVASIVEの時は回復アイテム優先確率アップ）
             const rand = Math.random();
             let type = 'score'; // 'heal' | 'boost' | 'score'
@@ -827,6 +827,7 @@
                 type = 'score';
             }
 
+            if (forcedType) type = forcedType;
             const itemGroup = new THREE.Group();
             let colorHex, emissiveHex, geo;
 
@@ -1061,7 +1062,9 @@
             ['機首を動かそう','矢印キー / ドラッグ','右スティック','右のAIMスティック'],
             ['上昇・下降しよう','E / Q','R / L','上昇 / 下降ボタン'],
             ['レーザーを撃とう','Space','A / B / R2','FIREボタン'],
-            ['ブーストしよう','Shift','L2 / X / Y','BOOSTボタン']
+            ['ブーストしよう','Shift','L2 / X / Y','BOOSTボタン'],
+            ['訓練機を撃破しよう','赤い機体を狙って射撃','赤い機体を狙って射撃','赤い機体を狙って射撃'],
+            ['回復アイテムを拾おう','緑のアイテムに近づく','緑のアイテムに近づく','緑のアイテムに近づく']
         ];
         function showLesson() {
             const lesson = lessons[trainingStep];
@@ -1071,12 +1074,28 @@
             const pad = Array.from(navigator.getGamepads?.() || []).some(Boolean);
             document.getElementById('training-hint').textContent = lesson[pad?2:matchMedia('(pointer:coarse)').matches?3:1];
             trainingYaw=playerState.yaw;trainingPitch=playerState.pitch;
+            if(trainingStep===5){
+                lasers.forEach(l=>scene.remove(l));lasers=[];
+                spawnTarget();const target=targets[targets.length-1];
+                target.position.copy(playerDrone.position).add(new THREE.Vector3(0,0,-18).applyAxisAngle(new THREE.Vector3(0,1,0),playerState.yaw));
+                target.userData.hp=2;target.userData.maxHp=2;updateWaveHUD();
+            }
+            if(trainingStep===6){
+                dropItems.forEach(d=>scene.remove(d));dropItems=[];
+                playerHP=70;updatePlayerHPUI();
+                spawnDropItem(playerDrone.position.clone().add(new THREE.Vector3(0,0,-8).applyAxisAngle(new THREE.Vector3(0,1,0),playerState.yaw)),false,'heal');
+                dropItems[0].userData.life=Infinity;
+            }
         }
         function finishTraining() {
             if(trainingStep<0)return;
             trainingStep=-1;trainingPanel.hidden=true;
             localStorage.setItem('cyber-training-done','true');trainingEnabled.checked=false;
             lasers.forEach(l=>scene.remove(l));lasers=[];
+            targets.forEach(t=>scene.remove(t));targets=[];
+            dropItems.forEach(d=>scene.remove(d));dropItems=[];
+            enemyBullets.forEach(b=>scene.remove(b));enemyBullets=[];
+            score=0;killsCount=0;document.getElementById('score-display').textContent='0';
             playerHP=MAX_PLAYER_HP;boostEnergy=MAX_BOOST;boostOverheat=false;updatePlayerHPUI();updateBoostUI();
             deployWave();
         }
@@ -1085,9 +1104,9 @@
         document.getElementById('close-settings').onclick=()=>{document.getElementById('settings-overlay').classList.add('hidden');document.getElementById('start-overlay').classList.remove('hidden');};
         function updateTraining(moveX,moveZ,moveY,lookX,lookY,firing,boosting) {
             if(trainingStep<0)return;
-            const done=[Math.hypot(moveX,moveZ)>.2,Math.abs(lookX)+Math.abs(lookY)>.2||Math.abs(playerState.yaw-trainingYaw)+Math.abs(playerState.pitch-trainingPitch)>.15,Math.abs(moveY)>.2,firing,boosting][trainingStep];
+            const done=[Math.hypot(moveX,moveZ)>.2,Math.abs(lookX)+Math.abs(lookY)>.2||Math.abs(playerState.yaw-trainingYaw)+Math.abs(playerState.pitch-trainingPitch)>.15,Math.abs(moveY)>.2,firing,boosting,targets.length===0,dropItems.length===0][trainingStep];
             if(done)trainingHold++;
-            if(trainingHold>= (trainingStep===3?1:12)){
+            if(trainingHold>= (trainingStep===3||trainingStep>=5?1:12)){
                 trainingHold=0;trainingStep++;
                 if(trainingStep>=lessons.length)finishTraining();else showLesson();
             }
@@ -1428,6 +1447,7 @@
                 ctx.fillStyle=color;ctx.beginPath();ctx.arc(center+radarPoint.x*scale,center+radarPoint.z*scale,size,0,Math.PI*2);ctx.fill();
             }
             targets.forEach(t=>dot(t,t.userData.isBoss?'#ffbd67':'#ff647f',t.userData.isBoss?5:3));
+            dropItems.forEach(d=>dot(d,d.userData.type==='heal'?'#60e6bc':d.userData.type==='boost'?'#67c9ff':'#facc15',2.5));
             if(aiWingman&&isAiEnabled)dot(aiWingman,'#b8a2ff',3);
             ctx.fillStyle='#b5f7ff';ctx.beginPath();ctx.moveTo(80,74);ctx.lineTo(76,85);ctx.lineTo(84,85);ctx.closePath();ctx.fill();
             const boss=targets.find(t=>t.userData.isBoss);
@@ -1554,7 +1574,7 @@
             const timeSec = now * 0.002;
             targets.forEach(t => {
                 const data = t.userData;
-                if (isGameActive) {
+                if (isGameActive && trainingStep<0) {
                     const offset = playerDrone.position.clone().sub(t.position);
                     const distance = offset.length();
                     const direction = offset.normalize();
@@ -1583,7 +1603,7 @@
                 t.userData.fgBar.lookAt(camera.position);
 
                 // 敵からの狙撃弾発射カウント（AI戦術モードがEVASIVE時は敵の連射間隔を少し緩和）
-                if (isGameActive) {
+                if (isGameActive && trainingStep<0) {
                     t.userData.shootTimer--;
                     if (t.userData.shootTimer <= 0) {
                         fireEnemyBullet(t);
@@ -1598,7 +1618,7 @@
             });
 
             // ローカルAI副官による定期的な戦況推論
-            if (isGameActive && isAiEnabled) {
+            if (isGameActive && isAiEnabled && trainingStep<0) {
                 evaluateTacticsWithAI(false);
             }
 
