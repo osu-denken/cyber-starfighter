@@ -432,10 +432,11 @@
         function triggerVibration(duration = 250, weak = 0.5, strong = 0.8) {
             if(demoMode)return false;
             const gamepads = navigator.getGamepads ? navigator.getGamepads() : [];
+            const targetIndex=coop? (coopPads[0]?.type==='pad'?coopPads[0].index:-1):activeGamepadIndex;
             let vibrated = false;
             for (let i = 0; i < gamepads.length; i++) {
                 const gp = gamepads[i];
-                if (gp && gp.vibrationActuator) {
+                if (i===targetIndex && gp && gp.vibrationActuator) {
                     gp.vibrationActuator.playEffect('dual-rumble', {
                         startDelay: 0,
                         duration: duration,
@@ -456,7 +457,7 @@
         function damageCoop(amount){if(!coopShip||coopInvulnerable>0)return;coopHP=Math.max(0,coopHP-amount);coopInvulnerable=45;createExplosion(coopShip.position,0x55ddba);if(!coopHP)removeCoop();}
         function connectedPads(){return Array.from(navigator.getGamepads?.()||[]).filter(Boolean);}
         function controllerSources(){return [...connectedPads().map(p=>({type:'pad',index:p.index})),...(window.remoteSlots||[]).flatMap((s,i)=>s.channel?.readyState==='open'?[{type:'remote',index:i}]:[])];}
-        function remotePad(index){const s=window.remoteSlots?.[index],r=s?.input;if(s?.channel?.readyState!=='open'||!r||performance.now()-r.time>=300)return null;const buttons=Array.from({length:17},()=>({pressed:false,value:0}));for(const [i,k] of [[4,'down'],[5,'up'],[6,'boost'],[7,'fire'],[10,'missile']])buttons[i]={pressed:!!r[k],value:Number(!!r[k])};return {axes:[r.x,r.z,r.a,r.b],buttons};}
+        function remotePad(index){const s=window.remoteSlots?.[index],r=s?.input;if(s?.channel?.readyState!=='open'||!r||performance.now()-r.time>=300)return null;const buttons=Array.from({length:17},()=>({pressed:false,value:0}));for(const [i,k] of [[4,'down'],[5,'up'],[6,'boost'],[7,'fire'],[10,'missile'],[3,'back'],[9,'pause']])buttons[i]={pressed:!!r[k],value:Number(!!r[k])};return {axes:[r.x,r.z,r.a,r.b],buttons};}
         function sourcePad(source){return source?.type==='remote'?remotePad(source.index):source?.type==='pad'?navigator.getGamepads?.()[source.index]:null;}
         function sourceConnected(source){return source?.type==='remote'?window.remoteSlots?.[source.index]?.channel?.readyState==='open':!!sourcePad(source);}
         function setCoop(active){coop=active;if(!active)removeCoop();coopPads=active?controllerSources().slice(0,2):[];document.body.classList.toggle('coop',active);if(active)activeGamepadIndex=coopPads[0]?.type==='pad'?coopPads[0].index:null;if(camera){camera.aspect=(innerWidth/innerHeight)*(active?.5:1);camera.updateProjectionMatrix();}}
@@ -1432,18 +1433,17 @@
         // --- Gamepad API 入力ポーリング & HUD更新 ---
         let menuPadPrevious={},menuPadOverlay=null,menuPadIndex=0,menuPadRepeat=0;
         function updateMenuPad(now){
-            const gp=Array.from(navigator.getGamepads?.()||[]).find(Boolean);
+            const gp=Array.from(navigator.getGamepads?.()||[]).find(Boolean)||controllerSources().map(sourcePad).find(Boolean);
             if(!gp){menuPadPrevious={};menuPadOverlay=null;document.querySelectorAll('.pad-selected').forEach(e=>e.classList.remove('pad-selected'));return;}
             const input={up:!!gp.buttons[12]?.pressed||gp.axes[1]<-.55,down:!!gp.buttons[13]?.pressed||gp.axes[1]>.55,left:!!gp.buttons[14]?.pressed||gp.axes[0]<-.55,right:!!gp.buttons[15]?.pressed||gp.axes[0]>.55,ok:!!gp.buttons[0]?.pressed||!!gp.buttons[1]?.pressed||!!gp.buttons[7]?.pressed||(gp.buttons[7]?.value||0)>.5,back:!!gp.buttons[3]?.pressed};
             const edge=k=>input[k]&&!menuPadPrevious[k];const overlay=Array.from(document.querySelectorAll('.overlay:not(.hidden)')).find(e=>e.id!=='loading-overlay');
             if(overlay&&(!isGameActive||paused)&&!demoMode){
-                const buttons=Array.from(overlay.querySelectorAll('button:not(:disabled),input[type=checkbox],select')).filter(e=>e.getClientRects().length&&!e.hidden);
+                const buttons=Array.from(overlay.querySelectorAll('button:not(:disabled),input[type=checkbox],select,summary')).filter(e=>e.getClientRects().length&&!e.hidden);
                 if(overlay!==menuPadOverlay){menuPadOverlay=overlay;menuPadIndex=0;menuPadRepeat=now+180;}
                 if(buttons.length){
                     if(now>=menuPadRepeat){if(edge('up')||edge('left'))menuPadIndex=(menuPadIndex+buttons.length-1)%buttons.length;else if(edge('down')||edge('right'))menuPadIndex=(menuPadIndex+1)%buttons.length;}
                     menuPadIndex=Math.min(menuPadIndex,buttons.length-1);
-                    document.querySelectorAll('.pad-selected').forEach(e=>e.classList.remove('pad-selected'));
-                    const selected=buttons[menuPadIndex];selected.classList.add('pad-selected');
+                    const selected=buttons[menuPadIndex];document.querySelectorAll('.pad-selected').forEach(e=>{if(e!==selected)e.classList.remove('pad-selected');});selected.classList.add('pad-selected');
                     if(edge('up')||edge('down')||edge('left')||edge('right')){selected.scrollIntoView({block:'nearest'});noteActivity();}
                     if(now>=menuPadRepeat&&edge('ok')){if(selected.tagName==='SELECT'){selected.selectedIndex=(selected.selectedIndex+1)%selected.options.length;selected.dispatchEvent(new Event('change'));}else selected.click();noteActivity();}
                     if(now>=menuPadRepeat&&edge('back')){const back={ 'stage-overlay':'stage-back','ranking-overlay':'ranking-back','settings-overlay':'close-settings','pause-overlay':'resume','gameover-overlay':'result-home'}[overlay.id];if(back)document.getElementById(back)?.click();noteActivity();}
