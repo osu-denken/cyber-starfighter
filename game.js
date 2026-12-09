@@ -1,4 +1,4 @@
-const {connectedPads,controllerSources,remotePad,sourcePad,sourceConnected,stages,rankings}=window.cyberGameModules;
+const {connectedPads,controllerSources,remotePad,sourcePad,sourceConnected,stages,rankings,addRanking,renameRanking,createResourceManager}=window.cyberGameModules;
 
         /**
          * 3D Gamepad Tester & Cyber Starfighter
@@ -99,16 +99,9 @@ const {connectedPads,controllerSources,remotePad,sourcePad,sourceConnected,stage
                 break;
             }
         }
-        const retiredResources=new Set();
-        function retireObject(object){
-            scene.remove(object);
-            object.traverse(o=>{if(o.geometry)retiredResources.add(o.geometry);if(o.material)for(const m of [].concat(o.material))retiredResources.add(m);});
-        }
-        function releaseRetired(){
-            if(!retiredResources.size)return;
-            scene.traverse(o=>{retiredResources.delete(o.geometry);if(o.material)for(const m of [].concat(o.material))retiredResources.delete(m);});
-            for(const r of retiredResources)r.dispose();retiredResources.clear();
-        }
+        const resourceManager=createResourceManager(()=>scene);
+        function retireObject(object){resourceManager.retire(object);}
+        function releaseRetired(){resourceManager.release();}
         function clearRouteWorld(){
             if(routeWorld){scene.remove(routeWorld);routeWorld.traverse(o=>{o.geometry?.dispose();if(o.material&&!Array.isArray(o.material))o.material.dispose();});routeWorld=null;routeGate=null;}
         }
@@ -1328,14 +1321,14 @@ const {connectedPads,controllerSources,remotePad,sourcePad,sourceConnected,stage
             document.getElementById('start-overlay').classList.remove('hidden');renderTitleRanking();noteActivity();
         }
         function rankingKey(){return (coop?'coop-':'')+(gameMode==='stage'?'stage-'+stageIndex:'challenge');}
-        function saveRanking(){const all=rankings(),key=rankingKey();const list=Array.isArray(all[key])?all[key]:[];rankingEntry={score,kills:killsCount,name:'ゲスト',id:Date.now().toString(36)+Math.random().toString(36).slice(2)};list.push(rankingEntry);all[key]=list.sort((a,b)=>b.score-a.score||b.kills-a.kills).slice(0,10);localStorage.setItem('cyber-rankings',JSON.stringify(all));}
+        function saveRanking(){rankingEntry=addRanking(rankingKey(),score,killsCount);}
         function renderTitleRanking(){const list=document.getElementById('title-ranking-list'),key=document.getElementById('title-ranking-mode').value;list.replaceChildren();const entries=rankings()[key]||[];entries.slice(0,5).forEach((r,i)=>{const li=document.createElement('li');for(const v of [String(i+1).padStart(2,'0'),r.name||'ゲスト',Number(r.score).toLocaleString()+' pt']){const span=document.createElement('span');span.textContent=v;li.append(span);}list.append(li);});if(!entries.length){const li=document.createElement('li');li.textContent='まだ記録がありません';list.append(li);}}
         document.getElementById('title-ranking-mode').onchange=renderTitleRanking;renderTitleRanking();
         function renderRanking(){const key=document.getElementById('ranking-mode').value,list=rankings()[key]||[],el=document.getElementById('ranking-list');el.replaceChildren();list.forEach((r,i)=>{const li=document.createElement('li');li.textContent=(i+1)+'位　'+(r.name||'ゲスト')+'　'+r.score+' pt　撃破 '+r.kills;el.append(li);});if(!list.length){const li=document.createElement('li');li.textContent='記録なし';el.append(li);}}
         document.getElementById('open-ranking').onclick=()=>{renderRanking();document.getElementById('start-overlay').classList.add('hidden');document.getElementById('ranking-overlay').classList.remove('hidden');};
         document.getElementById('ranking-mode').onchange=renderRanking;
         document.getElementById('ranking-back').onclick=returnToTitle;
-        document.getElementById('save-name').onclick=()=>{if(!rankingEntry)return;const all=rankings(),entry=(all[rankingKey()]||[]).find(r=>r.id===rankingEntry.id);if(!entry)return;entry.name=document.getElementById('ranking-name').value.trim().slice(0,20)||'ゲスト';localStorage.setItem('cyber-rankings',JSON.stringify(all));document.getElementById('save-name').textContent='保存済み';};
+        document.getElementById('save-name').onclick=()=>{if(!rankingEntry)return;if(!renameRanking(rankingKey(),rankingEntry.id,document.getElementById('ranking-name').value))return;document.getElementById('save-name').textContent='保存済み';};
         document.getElementById('ranking-export').onclick=()=>{const quote=v=>'"'+String(v).replace(/^[=+@\-\t\r]/,m=>"'"+m).replaceAll('"','""')+'"';const rows=[['mode','rank','name','score','kills']];for(const [mode,list] of Object.entries(rankings()))list.forEach((r,i)=>rows.push([mode,i+1,r.name||'ゲスト',r.score,r.kills]));const url=URL.createObjectURL(new Blob(['\uFEFF'+rows.map(r=>r.map(quote).join(',')).join('\r\n')],{type:'text/csv;charset=utf-8'}));const a=document.createElement('a');a.href=url;a.download='cyber-starfighter-ranking.csv';a.click();setTimeout(()=>URL.revokeObjectURL(url),1000);};
         document.getElementById('ranking-reset').onclick=()=>{if(confirm('全ランキングと最高スコアを初期化する？')){localStorage.removeItem('cyber-rankings');localStorage.removeItem('cyber-best');stages.forEach((_,i)=>localStorage.removeItem('cyber-stage-best-'+i));}};
         function startNewGame() {
