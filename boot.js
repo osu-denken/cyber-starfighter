@@ -27,7 +27,7 @@ try{
  await load('https://cdnjs.cloudflare.com/ajax/libs/three.js/r128/three.min.js');
  message.textContent='ゲームを準備中…';bar.style.width='40%';
  try{await load('https://cdnjs.cloudflare.com/ajax/libs/tone/14.8.49/Tone.js');}catch{}
- await load('./game.js?v=17');
+ await load('./game.js?v=18');
  const start=document.getElementById('btn-start-game');start.disabled=false;start.textContent='出撃する';
  if(document.getElementById('btn-toggle-ai').getAttribute('aria-pressed')==='true'){
  message.textContent='AIモデルを準備中…';bar.style.width='60%';skip.hidden=false;

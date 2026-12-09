@@ -1,0 +1,17 @@
+{
+  "name": "Cyber Starfighter Controller",
+  "short_name": "CS Controller",
+  "start_url": "./controller.html",
+  "scope": "./",
+  "display": "standalone",
+  "orientation": "landscape",
+  "background_color": "#081321",
+  "theme_color": "#081321",
+  "icons": [
+    {
+      "src": "icon.svg",
+      "sizes": "any",
+      "type": "image/svg+xml"
+    }
+  ]
+}
