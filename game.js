@@ -58,10 +58,10 @@
         let radioUntil=0;
         function radio(message,generate=true){
             const el=document.getElementById('mission-radio'),seq=++radioSequence;
-            const show=line=>{if(seq!==radioSequence||!isGameActive)return;el.textContent=(isAiEnabled&&wingmanHP>0?'AI：':'管制：')+line;el.hidden=false;radioUntil=performance.now()+6500;};
+            const show=(line,kind='定型文')=>{if(seq!==radioSequence||!isGameActive)return;el.dataset.source=kind;el.textContent='【'+kind+'】'+(isAiEnabled&&wingmanHP>0?'AI：':'管制：')+line;el.hidden=false;radioUntil=performance.now()+10000;};
             if(!demoMode&&localStorage.getItem('cyber-dialogue')==='true'&&isAiEnabled&&generate&&wingmanHP>0&&window.generateDialogue){
-                el.hidden=true;el.textContent='';
-                window.generateDialogue('状況: '+message+'。自機HP '+playerHP+'、僚機HP '+wingmanHP+'、残敵 '+targets.length+'、戦術 '+currentTacticMode+'、'+(gameMode==='stage'?'エリア '+(routeIndex+1):'ウェーブ '+wave)).then(line=>show(line||message)).catch(()=>show(message));
+                show('応答を生成中…','生成中');radioUntil=performance.now()+65000;
+                window.generateDialogue('状況: '+message+'。自機HP '+playerHP+'、僚機HP '+wingmanHP+'、残敵 '+targets.length+'、戦術 '+currentTacticMode+'、'+(gameMode==='stage'?'エリア '+(routeIndex+1):'ウェーブ '+wave)).then(line=>line?show(line,'AI生成'):show(message,'定型文・'+(window.dialogueLastReason||'生成失敗'))).catch(()=>show(message,'定型文・生成失敗'));
             }else show(message);
         }
         function addStructure(p,kind){
